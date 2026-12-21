@@ -1,13 +1,8 @@
 package cn.bg7qvu.sdutplus.study
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import okhttp3.FormBody
-import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.OkHttpClient
-import okhttp3.Request
+import org.json.JSONObject
 import org.jsoup.Jsoup
-import java.util.concurrent.TimeUnit
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
 internal const val ENERGY_ROOT = "https://hqfw.sdut.edu.cn"
 internal const val ENERGY_QUERY = "$ENERGY_ROOT/stu_elc.aspx"
@@ -15,13 +10,48 @@ internal data class EnergyOption(val value: String, val label: String)
 internal data class Meter(val choices: List<EnergyOption>, val kwh: Double, val updated: Long, val failed: Boolean = false) {
     val title get() = choices.first().label + " · " + choices.last().label
 }
-internal data class EnergyPost(val url: String, val fields: Map<String, String>) {
-    fun body() = FormBody.Builder().apply { fields.forEach { (key, value) -> add(key, value) } }.build()
+internal const val ENERGY_LOGIN = "$ENERGY_ROOT/login.aspx?url=stu_elc.aspx"
+
+internal class EnergyLoginRequired : Exception()
+internal class EnergyQueryError(val detail: String) : Exception(detail)
+
+internal fun energyLoginRedirect(raw: String): Boolean {
+    val url = runCatching { raw.toHttpUrl() }.getOrNull() ?: return false
+    if (!url.isHttps || url.port != 443 || url.username.isNotEmpty() || url.password.isNotEmpty()) return false
+    return when (url.host) {
+        "hqfw.sdut.edu.cn" -> url.encodedPath in listOf("/login.aspx", "/login_ehall.aspx")
+        "authserver.sdut.edu.cn" -> url.encodedPath == "/authserver/login"
+        else -> false
+    }
+}
+
+internal data class EnergyStep(val target: String, val value: String? = null) {
+    // Trigger the school's own radio, change and submit handlers. ViewState never leaves the DOM.
+    fun script(): String {
+        val action = when (target) {
+            "RadioButtonList2$0", "RadioButtonList1$0", "RadioButtonList1$1" ->
+                """const radio = document.getElementById("${target.replace('$', '_')}");
+                   if (radio.checked) __doPostBack("$target", ""); else radio.click();"""
+            "DropDownList1", "DropDownList2", "DropDownList3" -> {
+                val submit = if (target == "DropDownList3") "document.getElementById('btn_submit').click();"
+                    else "field.dispatchEvent(new Event('change', {bubbles:true}));"
+                """const field = document.getElementById("$target");
+                   field.value = ${JSONObject.quote(requireNotNull(value))};
+                   if (field.selectedIndex < 0) return false;
+                   $submit"""
+            }
+            else -> error("未知查询步骤")
+        }
+        return """(() => {
+            if (location.href !== '$ENERGY_QUERY' || document.getElementById('form1').action !== '$ENERGY_QUERY') return false;
+            $action
+            return true;
+        })()"""
+    }
 }
 
 internal class EnergyForm(html: String) {
     private val form = requireNotNull(Jsoup.parse(html).selectFirst("form#form1"))
-    private val hidden = form.select("input[type=hidden][name]").associate { it.attr("name") to it.attr("value") }
     private val lists = (1..3).map { "DropDownList$it" }
 
     fun options(level: Int): List<EnergyOption> = if (level == 0) {
@@ -32,32 +62,13 @@ internal class EnergyForm(html: String) {
         }.filter { it.value.isNotBlank() && !it.label.contains("请选择") && !it.label.contains("请先选择") }
     }
 
-    // ASP.NET validates the previous page's state, including unchanged dropdowns.
-    fun next(path: List<EnergyOption>): EnergyPost {
+    fun next(path: List<EnergyOption>): EnergyStep {
         val light = requireNotNull(form.selectFirst("input#RadioButtonList2_0"))
         require(light.attr("value").isEmpty() && form.selectFirst("label[for=RadioButtonList2_0]")?.text() == "照明插座")
-        require(path.isEmpty() || light.hasAttr("checked"))
-        val fields = hidden.toMutableMap()
-        fields["RadioButtonList2"] = ""
-        lists.forEach { name ->
-            val items = form.select("select[name=$name] option")
-            fields[name] = requireNotNull(items.firstOrNull { it.hasAttr("selected") } ?: items.first()).attr("value")
-        }
-        if (path.isNotEmpty()) {
-            require(path.last() in options(path.lastIndex))
-            fields["RadioButtonList1"] = path.first().value
-            path.drop(1).forEachIndexed { index, item -> fields[lists[index]] = item.value }
-        }
-        fields["__EVENTTARGET"] = when (path.size) {
-            0 -> "RadioButtonList2$0"
-            1 -> "RadioButtonList1$" + options(0).indexOf(path.first())
-            2, 3 -> lists[path.size - 2]
-            else -> {
-                fields["btn_submit"] = requireNotNull(form.selectFirst("#btn_submit")).attr("value")
-                ""
-            }
-        }
-        return EnergyPost(ENERGY_QUERY, fields)
+        if (path.isEmpty()) return EnergyStep("RadioButtonList2$0")
+        require(light.hasAttr("checked") && path.last() in options(path.lastIndex))
+        return if (path.size == 1) EnergyStep("RadioButtonList1$" + options(0).indexOf(path.first()))
+            else EnergyStep(lists[path.size - 2], path.last().value)
     }
 
     fun reading(path: List<EnergyOption>): Meter {
@@ -68,41 +79,13 @@ internal class EnergyForm(html: String) {
         return Meter(path, match.groupValues[1].toDouble().also { require(it.isFinite()) }, System.currentTimeMillis())
     }
 
-    fun recharge(path: List<EnergyOption>): EnergyPost {
+    fun recharge(path: List<EnergyOption>): String {
         reading(path)
         val action = form.attr("action")
         require(action.startsWith("pay/stu_elc_pre.aspx?") && !action.contains('#'))
         val url = "$ENERGY_ROOT/$action"
         require(url.toHttpUrl().queryParameter("Room_ID") == path.last().value)
         require(form.selectFirst("#LinkButton1") != null)
-        return EnergyPost(url, hidden + ("__EVENTTARGET" to "LinkButton1"))
-    }
-}
-
-internal class EnergyClient(private val cookies: android.webkit.CookieManager?) {
-    private companion object {
-        val http = OkHttpClient.Builder().followRedirects(false).retryOnConnectionFailure(false)
-            .callTimeout(15, TimeUnit.SECONDS).build()
-    }
-
-    suspend fun load(post: EnergyPost? = null): EnergyForm = withContext(Dispatchers.IO) {
-        require(post == null || post.url == ENERGY_QUERY)
-        val request = Request.Builder().url(ENERGY_QUERY).header("Referer", "$ENERGY_ROOT/")
-        cookies?.getCookie(ENERGY_QUERY)?.let { request.header("Cookie", it) }
-        if (post != null) request.header("Referer", ENERGY_QUERY).post(post.body())
-        http.newCall(request.build()).execute().use { response ->
-            require(response.isSuccessful)
-            response.headers("Set-Cookie").forEach { cookies?.setCookie(ENERGY_QUERY, it) }
-            val bytes = response.peekBody(1_000_001).bytes()
-            require(bytes.size <= 1_000_000)
-            EnergyForm(bytes.toString(Charsets.UTF_8))
-        }
-    }
-
-    suspend fun start() = load(load().next(emptyList()))
-    suspend fun query(path: List<EnergyOption>): EnergyForm {
-        var form = start()
-        for (level in 1..4) form = load(form.next(path.take(level)))
-        return form
+        return url
     }
 }

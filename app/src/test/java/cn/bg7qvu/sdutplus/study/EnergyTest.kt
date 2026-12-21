@@ -1,6 +1,7 @@
 package cn.bg7qvu.sdutplus.study
 
 import org.junit.Assert.*
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
 
 class EnergyTest {
@@ -25,18 +26,18 @@ class EnergyTest {
         </form>
     """
 
-    @Test fun lightingPostbacksKeepStateAndUseOnlyOfferedOptions() {
+    @Test fun lightingControlsUseTheSchoolsOwnPostbackHandlers() {
         val form = EnergyForm(selection)
         assertEquals(listOf(path[1]), form.options(1))
-        val targets = listOf("RadioButtonList2$0", "RadioButtonList1$1", "DropDownList1", "DropDownList2", "")
+        val targets = listOf("RadioButtonList2$0", "RadioButtonList1$1", "DropDownList1", "DropDownList2", "DropDownList3")
         targets.forEachIndexed { level, target ->
-            val fields = form.next(path.take(level)).fields
-            assertEquals(target, fields["__EVENTTARGET"])
-            assertEquals("sample&state", fields["__VIEWSTATE"])
-            assertEquals("", fields["RadioButtonList2"])
-            assertEquals(level == 4, "btn_submit" in fields)
+            val step = form.next(path.take(level))
+            assertEquals(target, step.target)
+            assertEquals(level == 4, "btn_submit" in step.script())
+            assertEquals(level in 2..3, "dispatchEvent" in step.script())
+            assertFalse("sample&state" in step.script())
         }
-        assertEquals("42", form.next(path).fields["DropDownList3"])
+        assertEquals("42", form.next(path).value)
         assertThrows(IllegalArgumentException::class.java) { form.next(path.dropLast(1) + EnergyOption("43","模拟室")) }
         assertThrows(IllegalArgumentException::class.java) { EnergyForm(selection.replace("照明插座","空调用电")).next(path) }
     }
@@ -45,12 +46,37 @@ class EnergyTest {
         val form = EnergyForm(result)
         assertEquals(-0.25, form.reading(path).kwh, 0.0)
         val post = form.recharge(path)
-        assertTrue(post.url.endsWith("&xiaoqu=%u4e1c"))
-        assertEquals(mapOf("__EVENTTARGET" to "LinkButton1"), post.fields)
+        assertTrue(post.endsWith("&xiaoqu=%u4e1c"))
         listOf("照明插座" to "空调用电", "模拟室" to "其他室", "-0.25" to "未知",
             "Room_ID=42" to "Room_ID=43", "pay/" to "https://invalid.example/").forEach { (from, to) ->
             assertThrows(IllegalArgumentException::class.java) { EnergyForm(result.replace(from, to)).recharge(path) }
         }
+    }
+
+    @Test fun loginAtFinalSubmitRestartsFromANewFormWithoutLosingSelections() = runBlocking {
+        val actions = mutableListOf<String>()
+        var authenticated = false
+        val flow = EnergyFlow { step ->
+            actions.add(step?.target ?: "GET")
+            if (step?.target == "DropDownList3") {
+                if (!authenticated) throw EnergyLoginRequired()
+                EnergyForm(result)
+            } else EnergyForm(selection)
+        }
+        for (level in 0..3) flow.select(path.take(level))
+        assertTrue(runCatching { flow.select(path) }.exceptionOrNull() is EnergyLoginRequired)
+        authenticated = true
+        assertEquals(-0.25, flow.select(path).reading(path).kwh, 0.0)
+        val sequence = listOf("GET", "RadioButtonList2$0", "RadioButtonList1$1", "DropDownList1", "DropDownList2", "DropDownList3")
+        assertEquals(sequence + sequence, actions)
+    }
+
+    @Test fun recognizesOnlySchoolLoginRedirects() {
+        assertTrue(energyLoginRedirect(ENERGY_LOGIN))
+        assertTrue(energyLoginRedirect("$ENERGY_ROOT/login_ehall.aspx?callback=stu_elc.aspx"))
+        assertTrue(energyLoginRedirect("https://authserver.sdut.edu.cn/authserver/login?service=sample"))
+        assertFalse(energyLoginRedirect(ENERGY_QUERY))
+        assertFalse(energyLoginRedirect("https://example.com/login.aspx"))
     }
 
     @Test fun thresholdIsStrictAndReadingsReplacePreviousAlerts() {

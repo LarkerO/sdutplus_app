@@ -3,8 +3,6 @@ package cn.bg7qvu.sdutplus.study
 import android.app.job.*
 import android.content.ComponentName
 import android.content.Context
-import androidx.webkit.ProfileStore
-import androidx.webkit.WebViewFeature
 import cn.bg7qvu.sdutplus.manager.SessionToken
 import cn.bg7qvu.sdutplus.manager.UserManager
 import cn.bg7qvu.sdutplus.schedule.activeScheduleAccount
@@ -71,15 +69,9 @@ internal object EnergyStore {
         }
     }
 
-    fun client(c: Context, account: String): EnergyClient {
-        val cookies = if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-            ProfileStore.getInstance().getOrCreateProfile(LearningProfiles.energy(c, account)).cookieManager
-        } else null
-        return EnergyClient(cookies)
-    }
-
-    suspend fun refresh(c: Context, token: SessionToken, manual: Boolean) {
-        if (!lock.tryLock()) return
+    suspend fun refresh(c: Context, token: SessionToken, manual: Boolean): Boolean {
+        if (!lock.tryLock()) return false
+        var loginRequired = false
         refreshing.value = true
         try {
             val account = token.accountStorageKey
@@ -89,8 +81,14 @@ internal object EnergyStore {
                 if (!valid()) break
                 if (!manual && System.currentTimeMillis() - old.updated in 0 until 3600000L) continue
                 val meter = try {
-                    client(c, account).query(old.choices).reading(old.choices)
+                    if (loginRequired) old.copy(failed = true) else {
+                        val browser = EnergyBrowser(energyView(c.applicationContext, account))
+                        try {
+                            browser.flow.query(c, token, old.choices).reading(old.choices)
+                        } finally { browser.close() }
+                    }
                 } catch (e: CancellationException) { throw e }
+                catch (_: EnergyLoginRequired) { loginRequired = true; old.copy(failed = true) }
                 catch (_: Exception) { old.copy(failed = true) }
                 if (valid()) update(c, token) { state ->
                     state.copy(meters = state.meters.map { if (it == old) meter else it })
@@ -100,6 +98,7 @@ internal object EnergyStore {
             refreshing.value = false
             lock.unlock()
         }
+        return loginRequired
     }
 }
 

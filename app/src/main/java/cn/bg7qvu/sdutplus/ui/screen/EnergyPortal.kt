@@ -14,7 +14,8 @@ import cn.bg7qvu.sdutplus.study.*
 import cn.bg7qvu.sdutplus.ui.system.*
 import kotlinx.coroutines.CancellationException
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okio.Buffer
+import kotlinx.coroutines.launch
+import cn.bg7qvu.sdutplus.manager.SessionToken
 
 internal sealed class EnergyPage(val title: String) {
     object Login : EnergyPage("后勤服务登录")
@@ -32,48 +33,33 @@ internal fun energyNavigation(url: String, payment: Boolean): Boolean {
 }
 
 @Composable
-internal fun EnergyPortal(account: String, page: EnergyPage, dismiss: () -> Unit) {
+internal fun EnergyPortal(token: SessionToken, page: EnergyPage, dismiss: (Boolean) -> Unit) {
+    val account = token.accountStorageKey
+    val scope = rememberCoroutineScope()
+    var task by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val c = LocalContext.current
     if (!remember { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }) {
-        SystemConfirmDialog("请更新系统 WebView", "登录和缴费需要独立的网页环境。", dismiss, dismiss, showCancel = false)
+        SystemConfirmDialog("请更新系统 WebView", "登录和缴费需要独立的网页环境。", { dismiss(false) }, { dismiss(false) }, showCancel = false)
         return
     }
     val pay = page as? EnergyPage.Pay
-    var post by remember { mutableStateOf<EnergyPost?>(null) }
+    var preparing by remember { mutableStateOf(pay != null) }
     var hint by remember { mutableStateOf(when (page) {
-        EnergyPage.Login -> "请使用当前账号完成学校认证，返回后重试查询。"
+        EnergyPage.Login -> "请使用当前账号完成统一认证，回到后勤页面后将继续查询。"
         EnergyPage.Records -> "显示学校后勤系统中的缴费记录。"
         is EnergyPage.Pay -> "正在核对 ${page.meter.title}…"
     }) }
-    if (pay != null) LaunchedEffect(pay) {
-        try {
-            val path = pay.meter.choices
-            post = EnergyStore.client(c, account).query(path).recharge(path)
-            hint = "${pay.meter.title} · 请核对房间和金额后提交。财务页可能使用未加密的 HTTP。"
-        } catch (e: CancellationException) { throw e }
-        catch (_: Exception) { hint = "无法核对宿舍，未发起充值。请先登录后勤服务，再检查宿舍信息。" }
-    }
-
-    GlassSubpage(onDismiss = dismiss) { close ->
+    GlassSubpage(onDismiss = { dismiss(false) }) { close ->
         GlassPageScaffold(page.title, onBack = close) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
                 Text(hint, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
-                if (pay == null || post != null) AndroidView(
-                    modifier = Modifier.fillMaxWidth().weight(1f),
+                AndroidView(
+                    modifier = if (preparing) Modifier.size(1.dp) else Modifier.fillMaxWidth().weight(1f),
                     factory = { context ->
-                        WebView(context).apply {
-                            LearningProfiles.clean(context)
-                            WebViewCompat.setProfile(this, LearningProfiles.energy(context, account))
+                        LearningProfiles.clean(context)
+                        energyView(context, account).apply {
                             settings.apply {
-                                javaScriptEnabled = true
-                                domStorageEnabled = true
-                                allowContentAccess = false
-                                allowFileAccess = false
-                                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                                 if (pay != null) {
-                                    userAgentString = userAgentString.replace(Regex("[(][^)]*[)]"), { match ->
-                                        if ("Android" in match.value) "(Windows NT 10.0; Win64; x64)" else match.value
-                                    }).replace(" Mobile", "").replace(" Version/4.0", "")
                                     useWideViewPort = true
                                     loadWithOverviewMode = true
                                     builtInZoomControls = true
@@ -81,7 +67,23 @@ internal fun EnergyPortal(account: String, page: EnergyPage, dismiss: () -> Unit
                                 }
                             }
                             webChromeClient = WebChromeClient()
-                            webViewClient = object : WebViewClient() {
+                            var waitingForLogin = page == EnergyPage.Login
+                            var resumed = false
+                            var triedRecordsLogin = false
+                            lateinit var prepare: () -> Unit
+                            val portalClient = object : WebViewClient() {
+                                override fun onPageFinished(view: WebView, url: String) {
+                                    if (!waitingForLogin || url != ENERGY_QUERY || view.url != url) return
+                                    view.evaluateJavascript("""location.href === '$ENERGY_QUERY' &&
+                                        !!document.querySelector('#form1 #RadioButtonList2_0')""") { ok ->
+                                        if (ok == "true" && waitingForLogin && view.url == ENERGY_QUERY) {
+                                            waitingForLogin = false
+                                            EnergyAuth.verified(c, token)
+                                            if (pay != null) { resumed = true; prepare() } else dismiss(true)
+                                        }
+                                    }
+                                }
+
                                 // WebView skips shouldOverrideUrlLoading for form POSTs.
                                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                                     val target = request.url
@@ -93,7 +95,17 @@ internal fun EnergyPortal(account: String, page: EnergyPage, dismiss: () -> Unit
                                     return null
                                 }
                                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                                    if (!request.isForMainFrame || energyNavigation(request.url.toString(), pay != null)) return false
+                                    if (!request.isForMainFrame) return false
+                                    val url = request.url.toString()
+                                    if (page == EnergyPage.Records && !triedRecordsLogin && energyLoginRedirect(url)) {
+                                        triedRecordsLogin = true
+                                        task = scope.launch {
+                                            if (EnergyAuth.restore(context, token)) loadUrl("$ENERGY_ROOT/pay/my_pay.aspx")
+                                            else loadUrl(url)
+                                        }
+                                        return true
+                                    }
+                                    if (energyNavigation(url, pay != null)) return false
                                     hint = "已拦截非学校页面。若已提交订单，请先检查缴费记录。"
                                     return true
                                 }
@@ -112,19 +124,47 @@ internal fun EnergyPortal(account: String, page: EnergyPage, dismiss: () -> Unit
                                     dontResend.sendToTarget()
                                 }
                             }
-                            // Only open the official amount form. Its validation and order submission stay in WebView.
-                            when (page) {
-                                EnergyPage.Login -> loadUrl(ENERGY_QUERY)
-                                EnergyPage.Records -> loadUrl("$ENERGY_ROOT/pay/my_pay.aspx")
-                                is EnergyPage.Pay -> {
-                                    val pre = requireNotNull(post)
-                                    val body = Buffer()
-                                    pre.body().writeTo(body)
-                                    postUrl(pre.url, body.readByteArray())
+                            webViewClient = portalClient
+                            prepare = {
+                                preparing = true
+                                task = scope.launch {
+                                    try {
+                                        val path = requireNotNull(pay).meter.choices
+                                        val browser = EnergyBrowser(this@apply, portalClient)
+                                        val result = browser.flow.query(context, token, path)
+                                        result.recharge(path)
+                                        hint = "${pay.meter.title} · 请核对房间和金额后提交。财务页可能使用未加密的 HTTP。"
+                                        // Keep the native form, referrer and browser session. Never click the amount submit button.
+                                        evaluateJavascript("""(() => {
+                                            if (location.href !== '$ENERGY_QUERY') return false;
+                                            document.getElementById('LinkButton1').click();
+                                            return true;
+                                        })()""") { if (it == "false") hint = "无法打开充值金额页，请返回重试。" }
+                                    } catch (e: CancellationException) { throw e }
+                                    catch (_: EnergyLoginRequired) {
+                                        if (resumed) hint = "后勤会话仍未生效，未发起充值。请返回重试。"
+                                        else {
+                                            waitingForLogin = true
+                                            hint = "请完成统一认证，随后将重新核对宿舍。"
+                                            loadUrl(ENERGY_LOGIN)
+                                        }
+                                    }
+                                    catch (_: Exception) { hint = "无法核对宿舍，未发起充值。请返回检查宿舍信息。" }
+                                    finally { preparing = false }
                                 }
                             }
+                            when (page) {
+                                EnergyPage.Login -> loadUrl(ENERGY_LOGIN)
+                                EnergyPage.Records -> loadUrl("$ENERGY_ROOT/pay/my_pay.aspx")
+                                is EnergyPage.Pay -> prepare()
+                            }
                         }
-                    }, onRelease = { it.stopLoading(); it.destroy(); LearningProfiles.clean(c) })
+                    }, onRelease = {
+                        task?.cancel()
+                        it.stopLoading()
+                        it.destroy()
+                        LearningProfiles.clean(c)
+                    })
             }
         }
     }

@@ -21,13 +21,18 @@ internal fun EnergyPanel(token: SessionToken, state: EnergyState) {
     val c = LocalContext.current
     val scope = rememberCoroutineScope()
     val refreshing by EnergyStore.refreshing.collectAsState()
+    var signingIn by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var charge by remember { mutableStateOf<Meter?>(null) }
     var remove by remember { mutableStateOf<Meter?>(null) }
     var portal by remember { mutableStateOf<EnergyPage?>(null) }
     val limits = listOf(5, 10, 15, 20, 30, 50)
     fun update(change: (EnergyState) -> EnergyState) = EnergyStore.update(c, token, change)
-    fun refresh() { scope.launch { EnergyStore.refresh(c, token, true) } }
+    fun refresh() {
+        scope.launch {
+            if (EnergyStore.refresh(c, token, true)) portal = EnergyPage.Login
+        }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(SectionSpacing)) {
         SystemPrimaryButton("添加宿舍", { adding = true }, Modifier.fillMaxWidth())
@@ -42,8 +47,19 @@ internal fun EnergyPanel(token: SessionToken, state: EnergyState) {
                     { index -> update { it.copy(limit = limits[index]) } }, Modifier.width(144.dp))
             })
             InsetGroupedRow("缴费记录", onClick = { portal = EnergyPage.Records })
-            InsetGroupedRow("后勤服务登录", subtitle = "查询失败时，完成学校认证后重试",
-                onClick = { portal = EnergyPage.Login }, showDivider = false)
+            InsetGroupedRow(if (signingIn) "正在统一认证…" else "后勤服务登录",
+                subtitle = "优先使用当前账号保存的统一认证信息", enabled = !signingIn,
+                onClick = {
+                    signingIn = true
+                    scope.launch {
+                        try {
+                            if (EnergyAuth.restore(c, token)) {
+                                if (state.meters.isNotEmpty()) refresh()
+                                else GlassToaster.show("统一认证已完成，请添加宿舍")
+                            } else portal = EnergyPage.Login
+                        } finally { signingIn = false }
+                    }
+                }, showDivider = false)
         }
         InsetGroupedSection(header = "宿舍电量") {
             if (state.meters.isEmpty()) InsetGroupedRow("尚未添加宿舍", subtitle = "仅查询照明插座", showDivider = false)
@@ -57,7 +73,7 @@ internal fun EnergyPanel(token: SessionToken, state: EnergyState) {
             InsetGroupedRow("移除宿舍", showDivider = false, onClick = { remove = meter })
         }
     }
-    if (adding) AddMeter(token, { adding = false }, { portal = EnergyPage.Login }) { meter ->
+    if (adding) AddMeter(token, { adding = false }) { meter ->
         update { it.put(meter) }
         adding = false
     }
@@ -72,38 +88,51 @@ internal fun EnergyPanel(token: SessionToken, state: EnergyState) {
         }, { remove = null }, "移除")
     }
     portal?.let { page ->
-        EnergyPortal(token.accountStorageKey, page) {
+        EnergyPortal(token, page) { verified ->
             portal = null
-            if (adding) adding = false
-            if (state.meters.isNotEmpty() && page != EnergyPage.Records) refresh()
+            if (state.meters.isNotEmpty() && (verified || page is EnergyPage.Pay)) {
+                scope.launch { EnergyStore.refresh(c, token, true) }
+            }
         }
     }
 }
 
 @Composable
-private fun AddMeter(token: SessionToken, dismiss: () -> Unit, login: () -> Unit, save: (Meter) -> Unit) {
+private fun AddMeter(token: SessionToken, dismiss: () -> Unit, save: (Meter) -> Unit) {
     val context = LocalContext.current
     val labels = listOf("校区", "楼栋", "楼层", "房间")
     var path by remember { mutableStateOf(emptyList<EnergyOption>()) }
     var forms by remember { mutableStateOf(emptyList<EnergyForm>()) }
     var result by remember { mutableStateOf<Meter?>(null) }
     var retry by remember { mutableIntStateOf(0) }
-    var failed by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    var login by remember { mutableStateOf(false) }
+    var prompted by remember { mutableStateOf(false) }
+    var activeBrowser by remember { mutableStateOf<EnergyBrowser?>(null) }
+    DisposableEffect(token) { onDispose { activeBrowser?.close() } }
     var loading by remember { mutableStateOf(true) }
     LaunchedEffect(path, retry) {
         loading = true
-        failed = false
+        failure = null
         try {
-            val client = EnergyStore.client(context, token.accountStorageKey)
-            val form = if (path.isEmpty()) client.start() else client.load(forms[path.lastIndex].next(path))
+            val browser = activeBrowser ?: EnergyBrowser(energyView(context, token.accountStorageKey)).also { activeBrowser = it }
+            val form = browser.flow.query(context, token, path)
             if (path.size == 4) result = form.reading(path)
             else {
                 require(form.options(path.size).isNotEmpty())
                 forms = forms.take(path.size) + form
             }
         } catch (e: CancellationException) { throw e }
-        catch (_: Exception) { failed = true }
-        finally { loading = false }
+        catch (_: EnergyLoginRequired) {
+            failure = "学校要求统一认证，请登录后继续查询。"
+            if (!prompted) { prompted = true; login = true }
+        }
+        catch (e: EnergyQueryError) { failure = e.detail }
+        catch (_: Exception) { failure = "未能核对照明插座或房间信息，请重选宿舍或重试。" }
+        finally {
+            if (failure != null || result != null) { activeBrowser?.close(); activeBrowser = null }
+            loading = false
+        }
     }
     GlassSubpage(onDismiss = dismiss) { close ->
         GlassPageScaffold("添加宿舍", subtitle = "照明插座", onBack = close) { padding ->
@@ -125,12 +154,16 @@ private fun AddMeter(token: SessionToken, dismiss: () -> Unit, login: () -> Unit
                     Text("照明插座 · 剩余 ${meter.kwh} 度")
                     SystemPrimaryButton("确认添加", { save(meter) }, Modifier.fillMaxWidth())
                 }
-                if (failed) {
-                    Text("无法获取宿舍信息，请检查网络、重新选择或登录后勤服务。")
+                failure?.let { message ->
+                    Text(message)
                     SystemSecondaryButton("重试", { retry++ })
-                    SystemSecondaryButton("后勤服务登录", login)
+                    SystemSecondaryButton("后勤服务登录", { login = true })
                 }
             }
         }
+    }
+    if (login) EnergyPortal(token, EnergyPage.Login) { verified ->
+        login = false
+        if (verified) retry++
     }
 }

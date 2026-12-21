@@ -1,6 +1,9 @@
 package cn.bg7qvu.sdutplus.login
 
 import cn.bg7qvu.sdutplus.SdutPortal
+import cn.bg7qvu.sdutplus.study.ENERGY_LOGIN
+import cn.bg7qvu.sdutplus.study.ENERGY_QUERY
+import cn.bg7qvu.sdutplus.study.ENERGY_ROOT
 import cn.bg7qvu.sdutplus.academic.AcademicGatewayFactory
 import cn.bg7qvu.sdutplus.academic.AcademicStatus
 import cn.bg7qvu.sdutplus.model.SchoolConfig
@@ -39,12 +42,13 @@ internal class SdutCas(
         return http.newCall(builder.build()).execute()
     }
 
-    private fun redirect(response: Response): HttpUrl {
+    private fun location(response: Response): HttpUrl {
         checkPage(response.isRedirect)
         val next = response.request.url.resolve(response.header("Location") ?: throw WebRequired()) ?: throw WebRequired()
-        checkPage(SdutPortal.allowed(next.toString()))
         return next
     }
+
+    private fun redirect(response: Response) = location(response).also { checkPage(SdutPortal.allowed(it.toString())) }
 
     private fun body(response: Response): String {
         checkPage(response.isSuccessful)
@@ -59,23 +63,8 @@ internal class SdutCas(
         checkPage(login.host == "authserver.sdut.edu.cn" && login.encodedPath == "/authserver/login")
         val service = login.queryParameterValues("service").singleOrNull() ?: throw WebRequired()
         checkPage(SdutPortal.allowed(service) && service.toHttpUrl().host == "jw.sdut.edu.cn")
-        var next = request(login).use { response ->
-            if (response.isRedirect) redirect(response) else {
-                val doc = Jsoup.parse(body(response))
-                val salt = doc.selectFirst("#pwdEncryptSalt")?.attr("value").orEmpty()
-                val execution = doc.selectFirst("input[name=execution]")?.attr("value").orEmpty()
-                checkPage(salt.toByteArray().size == 16 && execution.isNotBlank())
-                val captcha = "$AUTH/authserver/checkNeedCaptcha.htl".toHttpUrl().newBuilder()
-                    .addQueryParameter("username", username).addQueryParameter("_", System.currentTimeMillis().toString()).build()
-                val challenge = request(captcha, login).use { JSONObject(body(it)) }
-                checkPage(!challenge.optBoolean("isNeed", true))
-                val form = FormBody.Builder().add("username", username).add("password", encode(password, salt))
-                    .add("captcha", "").add("_eventId", "submit").add("cllt", "userNameLogin")
-                    .add("dllt", "generalLogin").add("lt", "").add("execution", execution).build()
-                request(login, login, form).use(::redirect)
-            }
-        }
-        checkPage(!next.queryParameter("ticket").isNullOrBlank())
+        var next = authenticate(login, username, password) { true }
+        checkPage(SdutPortal.allowed(next.toString()))
         val target = "https://jw.sdut.edu.cn/jwglxt/".toHttpUrl()
         repeat(8) {
             checkPage(next.host == target.host)
@@ -89,6 +78,55 @@ internal class SdutCas(
             }
         }
         throw WebRequired()
+    }
+
+    private suspend fun authenticate(login: HttpUrl, username: String, password: String, current: () -> Boolean): HttpUrl {
+        checkPage(login.host == "authserver.sdut.edu.cn" && login.encodedPath == "/authserver/login")
+        val next = request(login).use { response ->
+            if (response.isRedirect) location(response) else {
+                val doc = Jsoup.parse(body(response))
+                val salt = doc.selectFirst("#pwdEncryptSalt")?.attr("value").orEmpty()
+                val execution = doc.selectFirst("input[name=execution]")?.attr("value").orEmpty()
+                checkPage(salt.toByteArray().size == 16 && execution.isNotBlank())
+                val captcha = "$AUTH/authserver/checkNeedCaptcha.htl".toHttpUrl().newBuilder()
+                    .addQueryParameter("username", username).addQueryParameter("_", System.currentTimeMillis().toString()).build()
+                val challenge = request(captcha, login).use { JSONObject(body(it)) }
+                checkPage(!challenge.optBoolean("isNeed", true))
+                val form = FormBody.Builder().add("username", username).add("password", encode(password, salt))
+                    .add("captcha", "").add("_eventId", "submit").add("cllt", "userNameLogin")
+                    .add("dllt", "generalLogin").add("lt", "").add("execution", execution).build()
+                checkPage(current())
+                request(login, login, form).use(::location)
+            }
+        }
+        checkPage(!next.queryParameter("ticket").isNullOrBlank())
+        return next
+    }
+
+    /** Same CAS form, separate service and jar. Do not broaden academic navigation permissions. */
+    suspend fun energyCookies(username: String, password: String, current: () -> Boolean): List<Cookie> = withContext(Dispatchers.IO) {
+        val callback = "$ENERGY_ROOT/login_ehall.aspx?callback=stu_elc.aspx".toHttpUrl()
+        val query = ENERGY_QUERY.toHttpUrl()
+        suspend fun follow(url: HttpUrl): HttpUrl {
+            currentCoroutineContext().ensureActive()
+            checkPage(current() && url.newBuilder().query(null).build() in listOf(
+                ENERGY_LOGIN.toHttpUrl().newBuilder().query(null).build(), callback.newBuilder().query(null).build()))
+            return http.newCall(Request.Builder().url(url).build()).execute().use(::location)
+        }
+        try {
+            checkPage(username.isNotBlank() && password.isNotEmpty())
+            checkPage(follow(ENERGY_LOGIN.toHttpUrl()) == callback)
+            val login = follow(callback)
+            checkPage(login.queryParameterValues("service").singleOrNull() == callback.toString())
+            val ticket = authenticate(login, username, password, current)
+            checkPage(ticket.queryParameterValues("ticket").size == 1 &&
+                ticket.newBuilder().removeAllQueryParameters("ticket").build() == callback)
+            checkPage(follow(ticket) == callback && follow(callback) == query)
+            checkPage(current() && jar.cookieHeaderFor(query, query.host).isNotBlank())
+            jar.cookiesSetBy(query.host, query.port)
+        } finally {
+            jar.clear()
+        }
     }
 
     suspend fun login(school: SchoolConfig, username: String, password: String, expectedId: String? = null) =
