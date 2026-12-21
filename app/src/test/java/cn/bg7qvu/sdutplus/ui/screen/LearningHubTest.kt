@@ -36,25 +36,28 @@ class LearningHubTest {
             val task = LearningItem("1","模拟课程","1",site.label+"样例","作业",WorkState.OPEN,null,site.entry)
             assertTrue(store.save(owner,"learning-v1",site.name,LearningData(listOf(task),synced=1).json(),token))
         }
+        val tasks = androidx.compose.runtime.mutableStateOf(true)
         compose.setContent {
             MaterialTheme { GlassOverlayHost {
-                SettingsScreen(studentName="模拟",studentId="synthetic",schoolName="模拟学校",
+                if (tasks.value) LearningEntry(tasksOnly = true) else SettingsScreen(studentName="模拟",studentId="synthetic",schoolName="模拟学校",
                     onSchoolSelect={},onCookieConfig={},onClearCache={},onCheckUpdate={},onAbout={},onCredits={},onLogout={})
             } }
         }
-        compose.waitUntil(10000) { compose.onAllNodesWithText("2 项").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("学习待办").performScrollTo().performClick()
+        compose.waitUntil(10000) { compose.onAllNodesWithText("待完成 2 项").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("课程").assertDoesNotExist()
         compose.onNodeWithText("学习通样例").assertExists()
         compose.onNodeWithText("智慧树样例").assertExists()
-        compose.onNodeWithText("学习通").performClick()
+        compose.onNode(hasText("学习通") and hasClickAction()).performClick()
         compose.onNodeWithText("智慧树样例").assertDoesNotExist()
-        compose.onNodeWithText("课程").performClick()
+        compose.runOnIdle { tasks.value = false }
+        compose.waitUntil(10000) { compose.onAllNodes(hasText("课程与平台") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("课程与平台").performScrollTo().performClick()
+        compose.onNodeWithText("待办").assertDoesNotExist()
+        compose.onNode(hasText("学习通") and hasClickAction()).performClick()
         compose.onNodeWithText("隐藏这门课的待办").performClick()
         compose.waitUntil(10000) { compose.onAllNodesWithText("恢复待办").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("恢复待办").performClick()
         compose.waitUntil(10000) { compose.onAllNodesWithText("隐藏这门课的待办").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("待办").performClick()
-        compose.onNodeWithText("学习通样例").assertExists()
         compose.onNodeWithText("平台").performClick()
         compose.onNodeWithText("作业截止提醒").assertExists()
         compose.onNodeWithText("仅 2 小时").performClick()

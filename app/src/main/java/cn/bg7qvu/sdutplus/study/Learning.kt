@@ -9,7 +9,7 @@ import java.util.*
 internal enum class LearningSite(val label: String, val entry: String, vararg val domains: String) {
     CX("学习通", "https://mooc2-ans.chaoxing.com/mooc2-ans/visit/interaction", "chaoxing.com"),
     ZHS("智慧树", "https://onlineweb.zhihuishu.com/onlinestuh5", "zhihuishu.com", "polymas.com"),
-    ETC("课程伴侣", "https://etcnew.sdut.edu.cn/meol/personal.do", "etcnew.sdut.edu.cn");
+    ETC("课程伴侣", "https://etcnew.sdut.edu.cn/meol/index.do", "etcnew.sdut.edu.cn");
 
     fun accepts(raw: String, login: Boolean = false): Boolean {
         val url = raw.toHttpUrlOrNull() ?: return false
@@ -22,6 +22,7 @@ internal enum class LearningSite(val label: String, val entry: String, vararg va
     fun link(raw: String): String {
         if (!accepts(raw)) return entry
         val url = raw.toHttpUrlOrNull() ?: return entry
+        if (this == ETC && url.encodedPath == "/meol/personal.do") return entry
         if (url.encodedPath.contains(Regex("login|logout|auth|submit|delete|ticket", RegexOption.IGNORE_CASE))) return entry
         val safe = url.newBuilder().query(null).fragment(null)
         for (key in url.queryParameterNames) {

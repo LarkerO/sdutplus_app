@@ -46,7 +46,10 @@ class SdutStudyTest {
         assertFalse(SdutPortal.allowed("http://jw.sdut.edu.cn/"))
         assertFalse(SdutPortal.isAcademicPage("https://jw.sdut.edu.cn/jwglxt/xtgl/login_slogin.html"))
         assertTrue(SdutPortal.isHome("https://jw.sdut.edu.cn:443/jwglxt/xtgl/index_initMenu.html?xh=1"))
-        assertEquals(listOf("app.schedule", "app.grades", "app.settings"), PluginPageRegistry().pinned())
+        val tabs = listOf("app.schedule", "app.tasks", "app.grades", "app.settings")
+        assertEquals(tabs, PluginPageRegistry().pinned())
+        val previous = org.json.JSONObject().put("pinned", org.json.JSONArray(tabs - "app.tasks"))
+        assertEquals(tabs, PluginPageRegistry(previous).pinned())
         assertEquals("2026-08-31", SdutCalendar.firstMonday("2026-2027-1"))
     }
 

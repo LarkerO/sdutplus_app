@@ -37,6 +37,7 @@ fun PhosphorNavigationIcon(
                 AppSymbolSpec.Courses -> drawBooks(t, tint, fill)
                 AppSymbolSpec.Schedule -> drawCalendar(t, tint, fill)
                 AppSymbolSpec.Grab -> drawLightning(t, tint, fill)
+                AppSymbolSpec.Tasks -> drawTasks(t, tint, fill)
                 AppSymbolSpec.Grades -> drawChart(t, tint, fill)
                 AppSymbolSpec.Settings -> drawSliders(t, tint, fill)
             }
@@ -101,6 +102,22 @@ private fun DrawScope.drawLightning(t: Float, tint: Color, fill: Color) {
         }
         drawPath(PhosphorPaths.bolt, tint)
     }
+    }
+}
+
+private fun DrawScope.drawTasks(t: Float, tint: Color, fill: Color) {
+    val corner = CornerRadius(24f)
+    drawRoundRect(fill, Offset(32f, 24f), Size(192f, 208f), corner)
+    drawRoundRect(tint, Offset(32f, 24f), Size(192f, 208f), corner, style = outlineStroke)
+    for (i in 0..2) {
+        val y = 76f + i * 52f
+        val lift = 12f * flourish((t * 1.5f - i * 0.25f).coerceIn(0f, 1f))
+        drawLine(tint, Offset(120f, y), Offset(188f, y), 16f, StrokeCap.Round)
+        drawPath(Path().apply {
+            moveTo(64f, y)
+            lineTo(74f, y + 10f)
+            lineTo(94f, y - 10f - lift)
+        }, tint, style = outlineStroke)
     }
 }
 

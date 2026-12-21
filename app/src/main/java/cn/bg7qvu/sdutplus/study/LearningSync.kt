@@ -40,7 +40,7 @@ internal object LearningSync {
         return withContext(Dispatchers.IO) {
             val request = Request.Builder().url(url).header("Cookie", cookie).header("Accept", "application/json")
                 .header("Referer", site.entry)
-            if (site == LearningSite.ETC) request.post(FormBody.Builder().build())
+            if (site == LearningSite.ETC) request.header("Authorization", "OAuth2: token").post(FormBody.Builder().build())
             client.newCall(request.build()).execute().use { response ->
                 require(response.isSuccessful)
                 val bytes = response.peekBody(2_000_001).bytes()

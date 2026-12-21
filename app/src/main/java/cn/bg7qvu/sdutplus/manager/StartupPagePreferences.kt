@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 
 enum class StartupPage(val route: String, val label: String) {
     Schedule("schedule", "课表"),
+    Tasks("tasks", "待办"),
     Grades("grades", "成绩"),
     Settings("settings", "设置");
 

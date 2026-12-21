@@ -26,6 +26,7 @@ enum class AppSymbolSpec(val outline: ImageVector) {
     Courses(Icons.AutoMirrored.Outlined.FormatListBulleted),
     Schedule(Icons.Outlined.DateRange),
     Grab(Icons.Outlined.MyLocation),
+    Tasks(Icons.AutoMirrored.Outlined.FormatListBulleted),
     Grades(Icons.Outlined.BarChart),
     Settings(Icons.Outlined.Settings)
 }
@@ -35,7 +36,7 @@ enum class AppSymbolSpec(val outline: ImageVector) {
 fun AppSymbol(spec: AppSymbolSpec, progress: Float, tint: Color, modifier: Modifier = Modifier, reduceMotion: Boolean = false) {
     AnimatedLineIcon(
         spec = when (spec) {
-            AppSymbolSpec.Courses -> AnimatedIconSpec.Courses
+            AppSymbolSpec.Tasks, AppSymbolSpec.Courses -> AnimatedIconSpec.Courses
             AppSymbolSpec.Schedule -> AnimatedIconSpec.Calendar
             AppSymbolSpec.Grab -> AnimatedIconSpec.Target
             AppSymbolSpec.Grades -> AnimatedIconSpec.Grades

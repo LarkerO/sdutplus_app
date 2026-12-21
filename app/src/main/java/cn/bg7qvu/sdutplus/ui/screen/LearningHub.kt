@@ -6,6 +6,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -15,7 +16,7 @@ import cn.bg7qvu.sdutplus.ui.system.*
 import kotlinx.coroutines.*
 
 @Composable
-internal fun LearningEntry() {
+internal fun LearningEntry(tasksOnly: Boolean = false) {
     val user = UserManager.getInstance()
     val session by user.sessionState.state.collectAsState()
     val school = user.currentSchool ?: return
@@ -28,13 +29,6 @@ internal fun LearningEntry() {
         var data by remember { mutableStateOf<Map<LearningSite, LearningData>>(emptyMap()) }
         var busy by remember { mutableStateOf(true) }
         var open by remember { mutableStateOf(false) }
-        val requested by LearningDeadlines.navigation.collectAsState()
-        LaunchedEffect(requested, busy) {
-            if (!busy && requested == AcademicDataScope.accountPrefix(account)) {
-                open = true
-                LearningDeadlines.navigation.value = null
-            }
-        }
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
         val revision by LearningStore.revision.collectAsState()
         LaunchedEffect(revision) {
@@ -44,28 +38,32 @@ internal fun LearningEntry() {
         LaunchedEffect(Unit) {
             while (true) { now = System.currentTimeMillis(); delay(30000) }
         }
-        val pending = data.values.sumOf { it.pending(now) }
-        InsetGroupedRow("学习待办", subtitle = if (data.values.none { it.synced > 0 }) "学习通、智慧树、课程伴侣" else "管理学习平台与课程",
-            icon = Icons.AutoMirrored.Outlined.Assignment, enabled = !busy, showDivider = false,
-            trailing = { if (pending > 0) SystemStatusBadge("$pending 项") }, onClick = { open = true })
-        if (open) GlassSubpage(onDismiss = { open = false }) { close ->
-            LearningHub(account, data, now, busy, close) { site, change ->
-                if (!busy && user.sessionState.isCurrent(session.token)) {
-                    busy = true
-                    scope.launch {
-                        try {
-                            val updated = withContext(Dispatchers.IO) {
-                                LearningStore.update(context, owner, session.token, site, change)
-                            }
-                            if (updated != null && user.sessionState.isCurrent(session.token)) {
-                                data = data + (site to updated)
-                                GlassToaster.show(if (change == null) "已解除本地关联" else "已更新学习待办")
-                            } else GlassToaster.show("未能保存，请检查当前账号")
-                        } catch (e: CancellationException) { throw e }
-                        catch (_: Exception) { GlassToaster.show("保存失败，请检查数据量和存储空间") }
-                        finally { busy = false }
-                    }
+        val save: (LearningSite, ((LearningData) -> LearningData)?) -> Unit = { site, change ->
+            if (!busy && user.sessionState.isCurrent(session.token)) {
+                busy = true
+                scope.launch {
+                    try {
+                        val updated = withContext(Dispatchers.IO) {
+                            LearningStore.update(context, owner, session.token, site, change)
+                        }
+                        if (updated != null && user.sessionState.isCurrent(session.token)) {
+                            data = data + (site to updated)
+                            GlassToaster.show(if (change == null) "已解除本地关联" else "已更新学习待办")
+                        } else GlassToaster.show("未能保存，请检查当前账号")
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { GlassToaster.show("保存失败，请检查数据量和存储空间") }
+                    finally { busy = false }
                 }
+            }
+        }
+        if (tasksOnly) {
+            if (data.isNotEmpty()) LearningHub(account, data, now, busy, null, save)
+        } else {
+            InsetGroupedRow("课程与平台", subtitle = "管理学习平台、课程与提醒",
+                icon = Icons.AutoMirrored.Outlined.Assignment, enabled = !busy, showDivider = false,
+                onClick = { open = true })
+            if (open) GlassSubpage(onDismiss = { open = false }) { close ->
+                LearningHub(account, data, now, busy, close, save)
             }
         }
     }
@@ -73,12 +71,13 @@ internal fun LearningEntry() {
 
 @Composable
 private fun LearningHub(account: String, data: Map<LearningSite, LearningData>, now: Long,
-    busy: Boolean, close: () -> Unit, save: (LearningSite, ((LearningData) -> LearningData)?) -> Unit) {
-    var tab by remember { mutableIntStateOf(0) }
-    var filter by remember { mutableIntStateOf(0) }
-    var grouped by remember { mutableStateOf(false) }
-    var history by remember { mutableStateOf(false) }
+    busy: Boolean, close: (() -> Unit)?, save: (LearningSite, ((LearningData) -> LearningData)?) -> Unit) {
+    var tab by remember { mutableIntStateOf(if (close == null) 0 else 1) }
+    var filter by rememberSaveable(account) { mutableIntStateOf(0) }
+    var grouped by rememberSaveable(account) { mutableStateOf(false) }
+    var history by rememberSaveable(account) { mutableStateOf(false) }
     var portal by remember { mutableStateOf<Pair<LearningSite, String>?>(null) }
+    var companionLogin by remember { mutableStateOf(false) }
     var unlink by remember { mutableStateOf<LearningSite?>(null) }
     var expired by remember { mutableStateOf(setOf<LearningSite>()) }
     val sites = LearningSite.entries
@@ -88,20 +87,20 @@ private fun LearningHub(account: String, data: Map<LearningSite, LearningData>, 
     val tasks = selected.flatMap { site -> data.getValue(site).visible().map { site to it } }
         .sortedBy { it.second.due ?: Long.MAX_VALUE }
     val count = tasks.count { it.second.status(now) == WorkState.OPEN }
-    GlassPageScaffold("学习待办", subtitle = "待完成 $count 项", onBack = close) { padding ->
+    GlassPageScaffold(if (close == null) "待办" else "课程与平台", subtitle = if (close == null) "待完成 $count 项" else null, onBack = close) { padding ->
         LazyColumn(Modifier.fillMaxSize().wrapContentWidth().widthIn(max = 680.dp),
             contentPadding = PaddingValues(start = PagePadding, end = PagePadding,
                 top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 32.dp),
             verticalArrangement = Arrangement.spacedBy(SectionSpacing)) {
-            item {
-                SystemSegmentedControl(listOf("待办", "课程", "平台"), tab, { tab = it })
+            if (close != null) item {
+                SystemSegmentedControl(listOf("课程", "平台"), tab - 1, { tab = it + 1 })
             }
             if (tab != 2) item {
                 SystemSegmentedControl(listOf("全部") + sites.map { it.label }, filter, { filter = it })
             }
             if (tab == 2) {
                 item { LearningPreferences(account, data, now) }
-                item { SystemCard { Text("网页登录后查看课程、作业或考试，再确认导入。平台数据按当前教务账号保存，切换平台身份前请先解绑。", style = MaterialTheme.typography.bodyMedium) } }
+                item { SystemCard { Text("学习通和智慧树使用网页登录，课程伴侣使用独立账号登录。平台数据按当前教务账号保存，切换平台身份前请先解绑。", style = MaterialTheme.typography.bodyMedium) } }
                 for (site in sites) item {
                     val source = data.getValue(site)
                     val status = remember(revision, account, site) { LearningSync.status(context, account, site) }
@@ -109,7 +108,11 @@ private fun LearningHub(account: String, data: Map<LearningSite, LearningData>, 
                         .filter { it.isNotBlank() }.joinToString(" · ") else "尚未导入"
                     InsetGroupedSection(header = site.label, footer = last) {
                         InsetGroupedRow(if (site in expired) "重新登录" else "登录与同步",
-                            subtitle = "在官方页面读取 · 待完成 ${source.pending(now)} 项", enabled = !busy,
+                            subtitle = (if (site == LearningSite.ETC) "课程伴侣账号登录" else "在官方页面读取") + " · 待完成 ${source.pending(now)} 项", enabled = !busy,
+                            onClick = {
+                                if (site == LearningSite.ETC) companionLogin = true else portal = site to site.entry
+                            })
+                        if (site == LearningSite.ETC) InsetGroupedRow("打开网页版", enabled = !busy,
                             onClick = { portal = site to site.entry })
                         InsetGroupedRow("解除关联", subtitle = "清除本地登录环境、课程与待办",
                             enabled = !busy, showDivider = false, onClick = { unlink = site })
@@ -161,9 +164,15 @@ private fun LearningHub(account: String, data: Map<LearningSite, LearningData>, 
             }
             if (tab == 0 && tasks.none { history || it.statusForHub(now) } ||
                 tab == 1 && selected.all { data.getValue(it).rows.isEmpty() }) item {
-                InsetGroupedSection { InsetGroupedRow("暂无可显示的记录", subtitle = "前往平台登录或更新数据",
-                    showDivider = false, onClick = { tab = 2 }) }
+                InsetGroupedSection { InsetGroupedRow("暂无可显示的记录", subtitle = "前往设置 → 课程与平台 → 平台登录或更新数据",
+                    showDivider = false, onClick = if (close == null) null else ({ tab = 2 })) }
             }
+        }
+    }
+    if (companionLogin) CompanionLogin(account, { companionLogin = false }) { rows ->
+        expired = expired - LearningSite.ETC
+        save(LearningSite.ETC) { old ->
+            LearningFeeds.reconcile(LearningSite.ETC, old, rows, System.currentTimeMillis())
         }
     }
     unlink?.let { site ->
