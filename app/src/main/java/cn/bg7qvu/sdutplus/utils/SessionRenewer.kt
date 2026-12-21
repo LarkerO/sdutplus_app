@@ -1,6 +1,8 @@
 package cn.bg7qvu.sdutplus.utils
 
 import android.content.Context
+import cn.bg7qvu.sdutplus.login.SdutCas
+import kotlinx.coroutines.*
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -22,7 +24,26 @@ object SessionRenewer {
             now = SystemClock::elapsedRealtime,
             canRestore = { user.currentSchool != null && user.canAutoRelogin() },
             install = { expected, cookie -> user.saveCookieIfCurrent(expected, cookie) },
-            login = { _, done ->
+            login = renew@{ expected, done ->
+                if (user.loginMode == "cas") {
+                    val credential = requireNotNull(user.currentCasCredential())
+                    val target = requireNotNull(user.currentSchool)
+                    val id = user.studentId
+                    val job = CoroutineScope(Dispatchers.Main.immediate).launch {
+                        val outcome = try {
+                            val verified = SdutCas().login(target, credential.username, credential.password, id)
+                            if (user.currentCasCredential() == null) LoginRecoveryOutcome.Failure(RecoveryFailure.NoPassword)
+                            else LoginRecoveryOutcome.Cookie(verified.cookie)
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: java.io.IOException) { LoginRecoveryOutcome.Failure(RecoveryFailure.Network) }
+                        catch (_: Exception) {
+                            user.pauseCasRenewal(expected)
+                            LoginRecoveryOutcome.Failure(RecoveryFailure.VerificationRequired, "请在学校网页完成统一认证")
+                        }
+                        done(outcome)
+                    }
+                    return@renew { job.cancel() }
+                }
                 val school = requireNotNull(user.currentSchool)
                 val gateway = PasswordLoginGatewayFactory.create(school)
                 fun complete(outcome: LoginRecoveryOutcome) {

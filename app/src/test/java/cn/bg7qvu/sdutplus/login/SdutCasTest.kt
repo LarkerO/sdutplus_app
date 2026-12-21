@@ -1,0 +1,62 @@
+package cn.bg7qvu.sdutplus.login
+
+import kotlinx.coroutines.runBlocking
+import okhttp3.*
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.*
+import org.junit.Test
+
+class SdutCasTest {
+    private val login = "https://authserver.sdut.edu.cn/authserver/login?service=https%3A%2F%2Fjw.sdut.edu.cn%2Fsso%2Fddlogin"
+    private val jar = MatchingMemoryCookieJar()
+    private val requests = mutableListOf<Request>()
+    private fun attempt(first: String = login, captcha: Boolean = false, rejected: Boolean = false) = runBlocking {
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            requests += req
+            val response = Response.Builder().protocol(Protocol.HTTP_1_1).message("mock").request(req)
+            fun page(html: String) = response.code(200).body(html.toResponseBody()).build()
+            fun move(url: String) = response.code(302).header("Location", url).body("".toResponseBody()).build()
+            when {
+                requests.size == 1 -> move(first)
+                req.url.encodedPath.endsWith("checkNeedCaptcha.htl") -> page("""{"isNeed":$captcha}""")
+                req.method == "POST" -> if (rejected) page("登录被拦截")
+                    else move("https://jw.sdut.edu.cn/sso/ddlogin?ticket=mock")
+                req.url.host == "jw.sdut.edu.cn" -> {
+                    jar.saveFromResponse(req.url, listOf(Cookie.Builder().name("demo").value("synthetic")
+                        .hostOnlyDomain(req.url.host).path("/jwglxt").build()))
+                    page("ok")
+                }
+                else -> page("""<input value="abcdefghijklmnop" id="pwdEncryptSalt"><input name="execution" value="sample">""")
+            }
+        }.build()
+        runCatching { SdutCas(client, jar).academicCookie("synthetic", "fake-password") }
+    }
+
+    @Test fun sendsOneEncodedFormAndCollectsAcademicSession() {
+        assertEquals("demo=synthetic", attempt().getOrThrow())
+        val post = requests.single { it.method == "POST" }
+        assertEquals("authserver.sdut.edu.cn", post.url.host)
+        val form = post.body as FormBody
+        val values = (0 until form.size).associate { form.name(it) to form.value(it) }
+        assertEquals("sample", values["execution"])
+        assertEquals("userNameLogin", values["cllt"])
+        assertTrue(values.getValue("password").length > 64)
+        assertFalse(values.getValue("password").contains("fake-password"))
+    }
+
+    @Test fun challengeStopsBeforePassword() {
+        assertTrue(attempt(captcha = true).exceptionOrNull() is SdutCas.WebRequired)
+        assertFalse(requests.any { it.method == "POST" })
+    }
+
+    @Test fun rejectedFormIsNeverReplayed() {
+        assertTrue(attempt(rejected = true).exceptionOrNull() is SdutCas.WebRequired)
+        assertEquals(1, requests.count { it.method == "POST" })
+    }
+
+    @Test fun untrustedServiceIsRejectedBeforeOpeningLogin() {
+        assertTrue(attempt(first = login.replace("jw.sdut.edu.cn", "example.org")).isFailure)
+        assertEquals(1, requests.size)
+    }
+}

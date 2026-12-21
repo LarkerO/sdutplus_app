@@ -255,6 +255,34 @@ public class UserManager {
     }
 
     public void saveCookieLogin(String cookie) {
+        saveBrowserSession(cookie, "cookie");
+    }
+
+    public boolean saveCasLogin(String username, String cookie, String password) {
+        String key = buildAccountKey(currentSchool, "", studentId, "");
+        if (appContext == null || key.isEmpty() || cookie.isEmpty()) return false;
+        CasCredential.save(appContext, key, username, password);
+        boolean stored = CasCredential.load(appContext, key) != null;
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().remove("casPaused:" + key).apply();
+        saveBrowserSession(cookie, stored ? "cas" : "cookie");
+        return stored;
+    }
+
+    public CasCredential currentCasCredential() {
+        if (appContext == null || !"cas".equals(getLoginMode()) || currentSchool == null) return null;
+        String key = getCurrentAccountKey();
+        if (appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean("casPaused:" + key, false)) return null;
+        return CasCredential.load(appContext, key);
+    }
+
+    public void pauseCasRenewal(SessionToken expected) {
+        if (appContext != null && sessionState.isCurrent(expected) && "cas".equals(getLoginMode())) {
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                    .putBoolean("casPaused:" + getCurrentAccountKey(), true).apply();
+        }
+    }
+
+    private void saveBrowserSession(String cookie, String mode) {
         this.savedCookie = cookie != null ? cookie : "";
         this.isLoggedIn = !this.savedCookie.isEmpty();
         this.sessionPassword = "";
@@ -262,7 +290,7 @@ public class UserManager {
         if (appContext != null) {
             SharedPreferences prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
             prefs.edit()
-                    .putString(KEY_LOGIN_MODE, "cookie")
+                    .putString(KEY_LOGIN_MODE, mode)
                     .remove(KEY_USERNAME)
                     .apply();
         }
@@ -326,7 +354,8 @@ public class UserManager {
         if (accountKey == null || accountKey.isEmpty()) return false;
         String cached = sessionPasswords.get(accountKey);
         if (cached != null && !cached.isEmpty()) return true;
-        return appContext != null && CredentialStore.INSTANCE.has(appContext, accountKey);
+        return appContext != null && (CredentialStore.INSTANCE.has(appContext, accountKey)
+                || CasCredential.load(appContext, accountKey) != null);
     }
 
     /** 只删密码，账号记录与 Cookie 保留：之后仍能用这个账号，但不再自动续期。 */
@@ -338,8 +367,10 @@ public class UserManager {
         }
         if (appContext != null) {
             CredentialStore.INSTANCE.remove(appContext, accountKey);
+            CasCredential.remove(appContext, accountKey);
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().remove("casPaused:" + accountKey).apply();
         }
-        Log.d(TAG, "已删除账号密码: " + accountKey);
+        Log.d(TAG, "已删除本机凭据");
     }
 
     /**
@@ -385,6 +416,7 @@ public class UserManager {
 
     /** 是否可以通过密码模式自动刷新 Cookie */
     public boolean canAutoRelogin() {
+        if ("cas".equals(getLoginMode())) return currentCasCredential() != null;
         return "password".equals(getLoginMode())
                 && !getUsername().isEmpty()
                 && !getAccountPassword().isEmpty()
