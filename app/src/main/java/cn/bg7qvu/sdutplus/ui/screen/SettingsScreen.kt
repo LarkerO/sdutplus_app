@@ -108,6 +108,7 @@ fun SettingsScreen(
     onAcademicSupport: () -> Unit = {},
     onAcademicPlugins: () -> Unit = {},
     onCampusServices: () -> Unit = {},
+    hasAccount: Boolean = true,
     onQuickFeedback: () -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
@@ -140,7 +141,7 @@ fun SettingsScreen(
                 ),
             verticalArrangement = Arrangement.spacedBy(SectionSpacing)
         ) {
-            SettingsHeader(
+            if (hasAccount) SettingsHeader(
                 name = studentName,
                 studentId = studentId,
                 school = schoolName,
@@ -171,11 +172,13 @@ fun SettingsScreen(
                     },
                     onClick = onAccountManage
                 )
-                LearningEntry()
+                if (hasAccount) LearningEntry()
+                else InsetGroupedRow("登录山东理工大学", subtitle = "统一认证、教务密码或网页登录",
+                    onClick = onCookieConfig, showDivider = false)
 
             }
 
-            InsetGroupedSection {
+            if (hasAccount) InsetGroupedSection {
                 SettingsRow(icon = Icons.AutoMirrored.Filled.ExitToApp,
                     iconTint = SemanticDanger,
                     title = "退出登录",
@@ -233,7 +236,7 @@ fun SettingsScreen(
                 )
             }
 
-            InsetGroupedSection(Modifier.moduleEntrance(3), header = "课表自动化") {
+            if (hasAccount) InsetGroupedSection(Modifier.moduleEntrance(3), header = "课表自动化") {
                 SettingsRow(icon = Icons.Outlined.VolumeOff, iconTint = MaterialTheme.colorScheme.primary,
                     title = "上课自动静音", subtitle = classQuietSummary,
                     onClick = onClassQuietSettings, showDivider = false)

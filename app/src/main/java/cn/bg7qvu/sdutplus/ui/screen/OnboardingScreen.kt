@@ -72,7 +72,7 @@ data class OnboardingPage(
 /**
  * 首次启动引导。
  *
- * 它跑在【登录之后】（见 `MainActivity` 的渲染分支），所以文案讲的是"这个 App 能做什么"，
+ * 它跑在首次进入主页之前（见 `MainActivity` 的渲染分支），所以文案讲的是"这个 App 能做什么"，
  * 不是"接下来去登录"。视觉上与登录页同源：同一张流体壁纸做采样底，卡片用
  * [glassSheet]（Modal 角色的整块玻璃），图标砖用不采样的 [glassChip]。
  *
@@ -94,7 +94,7 @@ fun OnboardingScreen(
             OnboardingPage(
                 icon = Icons.AutoMirrored.Outlined.PlaylistAddCheck,
                 title = "统一身份认证",
-                description = "请在山东理工大学统一身份认证页面完成验证。进入教务主页后，沙梨+ 会自动验证登录状态。"
+                description = "进入主页后再选择登录方式。推荐使用统一认证账号，学校要求额外验证时会打开认证网页。"
             ),
             OnboardingPage(
                 icon = Icons.Outlined.Shield,

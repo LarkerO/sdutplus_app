@@ -85,6 +85,7 @@ import cn.bg7qvu.sdutplus.ui.theme.SemanticWarning
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsRoute(
+    hasAccount: Boolean = true,
     onAccountChanged: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -180,7 +181,7 @@ fun SettingsRoute(
     
     fun performLogout() {
         UserManager.getInstance().clearLoginState()
-        val intent = Intent(context, LoginActivity::class.java).apply {
+        val intent = Intent(context, cn.bg7qvu.sdutplus.MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
         }
         context.startActivity(intent)
@@ -263,6 +264,7 @@ fun SettingsRoute(
     }
     
     SettingsScreen(
+        hasAccount = hasAccount,
         studentName = studentName,
         studentId = "",
         schoolName = schoolName,
@@ -272,7 +274,7 @@ fun SettingsRoute(
         },
         onCookieConfig = {
             relogin.launch(Intent(context, LoginActivity::class.java).apply {
-                putExtra("force_relogin", true)
+                putExtra("force_relogin", hasAccount)
                 putExtra(LoginActivity.EXTRA_RETURN_TO_CALLER, true)
             })
         },

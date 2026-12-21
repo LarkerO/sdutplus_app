@@ -1,6 +1,8 @@
 package cn.bg7qvu.sdutplus
 
 import android.content.Context
+import cn.bg7qvu.sdutplus.ui.screen.SignInMethod
+import cn.bg7qvu.sdutplus.ui.screen.SignedOutPage
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
@@ -160,14 +162,7 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState == null) cn.bg7qvu.sdutplus.schedule.ScheduleWidgetNavigation.accept(intent)
         if (savedInstanceState == null) cn.bg7qvu.sdutplus.study.LearningDeadlines.accept(intent)
 
-        val userManager = UserManager.getInstance()
         cn.bg7qvu.sdutplus.network.CourseApiClient.getInstance().init(this)
-
-        if (!userManager.isLoggedIn && !(userManager.hasSavedCookie() && userManager.sessionState.state.value.expired)) {
-            startActivity(Intent(this, LoginActivity::class.java))
-            finish()
-            return
-        }
 
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val hasSeenOnboarding = prefs.getBoolean(KEY_HAS_SEEN_ONBOARDING, false)
@@ -234,6 +229,8 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
     val sessionStore = UserManager.getInstance().sessionState
     val session by sessionStore.state.collectAsState()
     val currentAccountStorageKey = session.token.accountStorageKey
+    val user = UserManager.getInstance()
+    val hasAccount = user.isLoggedIn || (user.hasSavedCookie() && session.expired)
     val accessibility = rememberGlassAccessibilityMode()
     val pageDataViewModel: PageDataViewModel = viewModel()
     val pageData = remember(currentAccountStorageKey) { pageDataViewModel.forAccount(currentAccountStorageKey) }
@@ -376,7 +373,7 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
     }
 
     DisposableEffect(fragmentActivity, session.token, session.expired, foreground) {
-        if (foreground && UserManager.getInstance().currentSchool != null && !session.expired) {
+        if (hasAccount && foreground && UserManager.getInstance().currentSchool != null && !session.expired) {
             cn.bg7qvu.sdutplus.utils.CookieWatchdog.start(fragmentActivity)
         }
         onDispose {
@@ -555,7 +552,15 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
                             ) { page ->
                               val route = routes.getOrElse(page) { PluginPages.registry.fallback() }
                               val academicPage = route in setOf("app.grades", "app.schedule")
-                              savedPages.SaveableStateProvider(route) {
+                              if (!hasAccount && route != "app.settings") {
+                                  SignedOutPage(route) { method ->
+                                      relogin.launch(Intent(fragmentActivity, LoginActivity::class.java).apply {
+                                          putExtra(LoginActivity.EXTRA_RETURN_TO_CALLER, true)
+                                          putExtra(LoginActivity.EXTRA_ACADEMIC_PASSWORD, method == SignInMethod.Academic)
+                                          putExtra(LoginActivity.EXTRA_OPEN_PORTAL, method == SignInMethod.Web)
+                                      })
+                                  }
+                              } else savedPages.SaveableStateProvider(route) {
                                  cn.bg7qvu.sdutplus.ui.system.InitialPageLoad(
                                     // Local settings/service pages need no provider preparation.
                                     // Preference writes must not tear down their dialog or scroll state.
@@ -581,7 +586,7 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
                                     "app.schedule" -> cn.bg7qvu.sdutplus.ui.route.ScheduleRoute(isActive = selectedPage == route)
                                     "app.tasks" -> cn.bg7qvu.sdutplus.ui.screen.LearningEntry(tasksOnly = true)
                                     "app.grades" -> cn.bg7qvu.sdutplus.ui.route.GradesRoute(isActive = selectedPage == route)
-                                    "app.settings" -> cn.bg7qvu.sdutplus.ui.route.SettingsRoute()
+                                    "app.settings" -> cn.bg7qvu.sdutplus.ui.route.SettingsRoute(hasAccount = hasAccount)
                                     "app.services" -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
                                         cn.bg7qvu.sdutplus.academic.plugin.ExtensionCenterContent(onOpen = { openPage(it) })
                                     }
