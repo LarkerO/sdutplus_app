@@ -169,8 +169,9 @@ fun SettingsScreen(
                     } else {
                         "切换账号、删除已存密码与账号"
                     },
-                    onClick = onAccountManage, showDivider = false
+                    onClick = onAccountManage
                 )
+                LearningEntry()
 
             }
 

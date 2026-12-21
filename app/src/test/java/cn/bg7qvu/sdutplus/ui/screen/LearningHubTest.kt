@@ -1,0 +1,61 @@
+package cn.bg7qvu.sdutplus.ui.screen
+
+import android.app.Application
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import cn.bg7qvu.sdutplus.manager.UserManager
+import cn.bg7qvu.sdutplus.study.*
+import cn.bg7qvu.sdutplus.ui.system.GlassOverlayHost
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+// Exercise navigation using the app's pre-31 fallback. Robolectric has no EGL display.
+@Config(sdk = [28], application = Application::class)
+class LearningHubTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun accountTasksCanBeFilteredHiddenAndRestored() {
+        val app = RuntimeEnvironment.getApplication()
+        val user = UserManager.getInstance()
+        user.init(app)
+        val school = user.supportedSchools.first()
+        user.currentSchool = school
+        user.studentId = "synthetic-learner"
+        val account = user.currentAccountStorageKey
+        val token = user.sessionState.replace(account)
+        val owner = AcademicDataScope.forSchool(account, school)
+        val store = AcademicSnapshotStore.from(app, user.sessionState)
+        for (site in listOf(LearningSite.CX,LearningSite.ZHS)) {
+            val task = LearningItem("1","模拟课程","1",site.label+"样例","作业",WorkState.OPEN,null,site.entry)
+            assertTrue(store.save(owner,"learning-v1",site.name,LearningData(listOf(task),synced=1).json(),token))
+        }
+        compose.setContent {
+            MaterialTheme { GlassOverlayHost {
+                SettingsScreen(studentName="模拟",studentId="synthetic",schoolName="模拟学校",
+                    onSchoolSelect={},onCookieConfig={},onClearCache={},onCheckUpdate={},onAbout={},onCredits={},onLogout={})
+            } }
+        }
+        compose.waitUntil(10000) { compose.onAllNodesWithText("2 项").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("学习待办").performScrollTo().performClick()
+        compose.onNodeWithText("学习通样例").assertExists()
+        compose.onNodeWithText("智慧树样例").assertExists()
+        compose.onNodeWithText("学习通").performClick()
+        compose.onNodeWithText("智慧树样例").assertDoesNotExist()
+        compose.onNodeWithText("课程").performClick()
+        compose.onNodeWithText("隐藏这门课的待办").performClick()
+        compose.waitUntil(10000) { compose.onAllNodesWithText("恢复待办").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("恢复待办").performClick()
+        compose.waitUntil(10000) { compose.onAllNodesWithText("隐藏这门课的待办").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("待办").performClick()
+        compose.onNodeWithText("学习通样例").assertExists()
+        compose.onNodeWithText("平台").performClick()
+        compose.onAllNodesWithText("登录与同步").onFirst().assertExists()
+    }
+}

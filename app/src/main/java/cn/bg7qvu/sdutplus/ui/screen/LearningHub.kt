@@ -1,0 +1,182 @@
+package cn.bg7qvu.sdutplus.ui.screen
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Assignment
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import cn.bg7qvu.sdutplus.manager.UserManager
+import cn.bg7qvu.sdutplus.study.*
+import cn.bg7qvu.sdutplus.ui.system.*
+import kotlinx.coroutines.*
+
+private const val KIND = "learning-v1"
+
+@Composable
+internal fun LearningEntry() {
+    val user = UserManager.getInstance()
+    val session by user.sessionState.state.collectAsState()
+    val school = user.currentSchool ?: return
+    val account = session.token.accountStorageKey
+    if (account.isBlank() || account != user.currentAccountStorageKey) return
+    key(session.token) {
+        val context = LocalContext.current
+        val store = remember { AcademicSnapshotStore.from(context, user.sessionState) }
+        val owner = remember { AcademicDataScope.forSchool(account, school) }
+        val scope = rememberCoroutineScope()
+        var data by remember { mutableStateOf<Map<LearningSite, LearningData>>(emptyMap()) }
+        var busy by remember { mutableStateOf(true) }
+        var open by remember { mutableStateOf(false) }
+        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(Unit) {
+            data = withContext(Dispatchers.IO) {
+                LearningSite.entries.associateWith { site ->
+                    val obj = store.read(owner, KIND, site.name)?.data
+                    runCatching { obj?.let { LearningData.read(site, it) } }.getOrNull() ?: LearningData()
+                }
+            }
+            busy = false
+            while (true) { now = System.currentTimeMillis(); delay(30000) }
+        }
+        val pending = data.values.sumOf { it.pending(now) }
+        InsetGroupedRow("学习待办", subtitle = if (data.values.none { it.synced > 0 }) "学习通、智慧树、课程伴侣" else "管理学习平台与课程",
+            icon = Icons.AutoMirrored.Outlined.Assignment, enabled = !busy, showDivider = false,
+            trailing = { if (pending > 0) SystemStatusBadge("$pending 项") }, onClick = { open = true })
+        if (open) GlassSubpage(onDismiss = { open = false }) { close ->
+            LearningHub(account, data, now, busy, close) { site, change ->
+                if (!busy && user.sessionState.isCurrent(session.token)) {
+                    busy = true
+                    scope.launch {
+                        try {
+                            val old = data.getValue(site)
+                            val updated = change?.invoke(old) ?: LearningData()
+                            val ok = withContext(Dispatchers.IO) {
+                                store.save(owner, KIND, site.name, updated.json(), session.token)
+                            }
+                            if (ok && user.sessionState.isCurrent(session.token)) {
+                                if (change == null) LearningProfiles.retire(context, account, site)
+                                data = data + (site to updated)
+                                GlassToaster.show(if (change == null) "已解除本地关联" else "已更新学习待办")
+                            } else GlassToaster.show("未能保存，请检查当前账号")
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { GlassToaster.show("保存失败，请检查数据量和存储空间") }
+                        finally { busy = false }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LearningHub(account: String, data: Map<LearningSite, LearningData>, now: Long,
+    busy: Boolean, close: () -> Unit, save: (LearningSite, ((LearningData) -> LearningData)?) -> Unit) {
+    var tab by remember { mutableIntStateOf(0) }
+    var filter by remember { mutableIntStateOf(0) }
+    var grouped by remember { mutableStateOf(false) }
+    var history by remember { mutableStateOf(false) }
+    var portal by remember { mutableStateOf<Pair<LearningSite, String>?>(null) }
+    var unlink by remember { mutableStateOf<LearningSite?>(null) }
+    var expired by remember { mutableStateOf(setOf<LearningSite>()) }
+    val sites = LearningSite.entries
+    val selected = if (filter == 0) sites else listOf(sites[filter - 1])
+    val tasks = selected.flatMap { site -> data.getValue(site).visible().map { site to it } }
+        .sortedBy { it.second.due ?: Long.MAX_VALUE }
+    val count = tasks.count { it.second.status(now) == WorkState.OPEN }
+    GlassPageScaffold("学习待办", subtitle = "待完成 $count 项", onBack = close) { padding ->
+        LazyColumn(Modifier.fillMaxSize().wrapContentWidth().widthIn(max = 680.dp),
+            contentPadding = PaddingValues(start = PagePadding, end = PagePadding,
+                top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 32.dp),
+            verticalArrangement = Arrangement.spacedBy(SectionSpacing)) {
+            item {
+                SystemSegmentedControl(listOf("待办", "课程", "平台"), tab, { tab = it })
+            }
+            if (tab != 2) item {
+                SystemSegmentedControl(listOf("全部") + sites.map { it.label }, filter, { filter = it })
+            }
+            if (tab == 2) {
+                item { SystemCard { Text("网页登录后查看课程、作业或考试，再确认导入。平台数据按当前教务账号保存，切换平台身份前请先解绑。", style = MaterialTheme.typography.bodyMedium) } }
+                for (site in sites) item {
+                    val source = data.getValue(site)
+                    val last = if (source.synced > 0) "上次导入 " + learningTime(source.synced) else "尚未导入"
+                    InsetGroupedSection(header = site.label, footer = last) {
+                        InsetGroupedRow(if (site in expired) "重新登录" else "登录与同步",
+                            subtitle = "在官方页面读取 · 待完成 ${source.pending(now)} 项", enabled = !busy,
+                            onClick = { portal = site to site.entry })
+                        InsetGroupedRow("解除关联", subtitle = "清除本地登录环境、课程与待办",
+                            enabled = !busy, showDivider = false, onClick = { unlink = site })
+                    }
+                }
+            } else if (tab == 1) {
+                for (site in selected) {
+                    val source = data.getValue(site)
+                    val courses = source.rows.groupBy { it.group }
+                    for ((id, rows) in courses) item {
+                        val course = rows.firstOrNull { it.state == WorkState.COURSE }
+                        val hidden = id in source.hidden
+                        val name = rows.first().course.ifBlank { "未分类" }
+                        InsetGroupedSection(header = site.label) {
+                            val details = listOfNotNull(course?.kind, course?.progress?.takeIf { it.isNotBlank() },
+                                course?.due?.let { "结束 " + learningTime(it) },
+                                "待完成 ${rows.count { it.status(now) == WorkState.OPEN }} 项")
+                            InsetGroupedRow(name, subtitle = details.joinToString(" · "),
+                                onClick = { portal = site to (course?.url ?: site.entry) })
+                            InsetGroupedRow(if (hidden) "恢复待办" else "隐藏这门课的待办", showDivider = false,
+                                enabled = !busy, onClick = { save(site) { old -> old.copy(hidden =
+                                    if (hidden) old.hidden - id else old.hidden + id) } })
+                        }
+                    }
+                }
+            } else {
+                item { InsetGroupedSection {
+                    InsetGroupedRow("按课程分组", trailing = { LiquidSwitch(checked = grouped, onCheckedChange = { grouped = it }) })
+                    InsetGroupedRow("显示已完成和已截止", showDivider = false,
+                        trailing = { LiquidSwitch(checked = history, onCheckedChange = { history = it }) })
+                } }
+                for (state in listOf(WorkState.OPEN, WorkState.UNKNOWN, WorkState.DONE, WorkState.CLOSED)) {
+                    if (!history && state in listOf(WorkState.DONE, WorkState.CLOSED)) continue
+                    val matching = tasks.filter { it.second.status(now) == state }
+                    val groups = matching.groupBy { (site, row) -> if (grouped) site.name + ":" + row.group else "" }
+                    for (group in groups.values) item {
+                        val first = group.first()
+                        val title = if (grouped) "${first.first.label} · ${first.second.course.ifBlank { "未分类" }} · " else ""
+                        InsetGroupedSection(header = title + state.label + "（${group.size}）") {
+                            group.forEachIndexed { i, (site, row) ->
+                                val due = row.due?.let { "截止 " + learningTime(it) } ?: "未提供截止时间"
+                                val source = if (grouped) "" else "${site.label} · ${row.course.ifBlank { "未分类" }} · "
+                                InsetGroupedRow(row.title, subtitle = "$source${row.kind} · $due",
+                                    showDivider = i != group.lastIndex, onClick = { portal = site to row.url })
+                            }
+                        }
+                    }
+                }
+            }
+            if (tab == 0 && tasks.none { history || it.statusForHub(now) } ||
+                tab == 1 && selected.all { data.getValue(it).rows.isEmpty() }) item {
+                InsetGroupedSection { InsetGroupedRow("暂无可显示的记录", subtitle = "前往平台登录或更新数据",
+                    showDivider = false, onClick = { tab = 2 }) }
+            }
+        }
+    }
+    unlink?.let { site ->
+        SystemConfirmDialog("解除${site.label}关联", "将清除当前教务账号下该平台的登录环境、课程和待办，官方账号和其他平台不受影响。",
+            onConfirm = { unlink = null; expired = expired - site; save(site, null) },
+            onDismiss = { unlink = null }, confirmText = "解除关联")
+    }
+    portal?.let { (site, url) ->
+        LearningPortal(account, site, url, { portal = null }, { expired = expired + site }) { rows, replace ->
+            expired = expired - site
+            save(site) { old ->
+                val base = if (replace) old.copy(rows = emptyList()) else old
+                base.merge(rows, System.currentTimeMillis())
+            }
+        }
+    }
+}
+
+private fun Pair<LearningSite, LearningItem>.statusForHub(now: Long) =
+    second.status(now) in listOf(WorkState.OPEN, WorkState.UNKNOWN)
