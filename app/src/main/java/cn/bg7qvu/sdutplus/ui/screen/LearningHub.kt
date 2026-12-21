@@ -74,14 +74,24 @@ private fun LearningHub(account: String, data: Map<LearningSite, LearningData>, 
     busy: Boolean, close: (() -> Unit)?, save: (LearningSite, ((LearningData) -> LearningData)?) -> Unit) {
     var tab by remember { mutableIntStateOf(if (close == null) 0 else 1) }
     var filter by rememberSaveable(account) { mutableIntStateOf(0) }
-    var grouped by rememberSaveable(account) { mutableStateOf(false) }
-    var history by rememberSaveable(account) { mutableStateOf(false) }
+    val context = LocalContext.current
+    val prefs = remember(account) { context.getSharedPreferences("learning_actions", 0) }
+    val prefix = AcademicDataScope.accountPrefix(account)
+    var grouped by remember { mutableStateOf(prefs.getBoolean(prefix + "grouped", false)) }
+    var history by remember { mutableStateOf(prefs.getBoolean(prefix + "history", false)) }
+    DisposableEffect(prefs, prefix) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { source, key ->
+            if (key == prefix + "grouped") grouped = source.getBoolean(key, false)
+            if (key == prefix + "history") history = source.getBoolean(key, false)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     var portal by remember { mutableStateOf<Pair<LearningSite, String>?>(null) }
     var companionLogin by remember { mutableStateOf(false) }
     var unlink by remember { mutableStateOf<LearningSite?>(null) }
     var expired by remember { mutableStateOf(setOf<LearningSite>()) }
     val sites = LearningSite.entries
-    val context = LocalContext.current
     val revision by LearningStore.revision.collectAsState()
     val selected = if (filter == 0) sites else listOf(sites[filter - 1])
     val tasks = selected.flatMap { site -> data.getValue(site).visible().map { site to it } }
@@ -94,6 +104,13 @@ private fun LearningHub(account: String, data: Map<LearningSite, LearningData>, 
             verticalArrangement = Arrangement.spacedBy(SectionSpacing)) {
             if (close != null) item {
                 SystemSegmentedControl(listOf("课程", "平台"), tab - 1, { tab = it + 1 })
+            }
+            if (close != null) {
+                item { InsetGroupedSection(header = "待办显示") {
+                    InsetGroupedRow("按课程分组", trailing = { LiquidSwitch(checked = grouped, onCheckedChange = { prefs.edit().putBoolean(prefix + "grouped", it).apply() }) })
+                    InsetGroupedRow("显示已完成和已截止", showDivider = false,
+                        trailing = { LiquidSwitch(checked = history, onCheckedChange = { prefs.edit().putBoolean(prefix + "history", it).apply() }) })
+                } }
             }
             if (tab != 2) item {
                 SystemSegmentedControl(listOf("全部") + sites.map { it.label }, filter, { filter = it })
@@ -139,11 +156,6 @@ private fun LearningHub(account: String, data: Map<LearningSite, LearningData>, 
                     }
                 }
             } else {
-                item { InsetGroupedSection {
-                    InsetGroupedRow("按课程分组", trailing = { LiquidSwitch(checked = grouped, onCheckedChange = { grouped = it }) })
-                    InsetGroupedRow("显示已完成和已截止", showDivider = false,
-                        trailing = { LiquidSwitch(checked = history, onCheckedChange = { history = it }) })
-                } }
                 for (state in listOf(WorkState.OPEN, WorkState.UNKNOWN, WorkState.DONE, WorkState.CLOSED)) {
                     if (!history && state in listOf(WorkState.DONE, WorkState.CLOSED)) continue
                     val matching = tasks.filter { it.second.status(now) == state }
