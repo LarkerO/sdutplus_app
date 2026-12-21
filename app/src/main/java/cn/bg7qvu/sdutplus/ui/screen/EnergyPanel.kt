@@ -107,6 +107,7 @@ private fun AddMeter(token: SessionToken, dismiss: () -> Unit, save: (Meter) -> 
     var retry by remember { mutableIntStateOf(0) }
     var failure by remember { mutableStateOf<String?>(null) }
     var login by remember { mutableStateOf(false) }
+    var manualQuery by remember { mutableStateOf(false) }
     var prompted by remember { mutableStateOf(false) }
     var activeBrowser by remember { mutableStateOf<EnergyBrowser?>(null) }
     DisposableEffect(token) { onDispose { activeBrowser?.close() } }
@@ -157,11 +158,20 @@ private fun AddMeter(token: SessionToken, dismiss: () -> Unit, save: (Meter) -> 
                 failure?.let { message ->
                     Text(message)
                     SystemSecondaryButton("重试", { retry++ })
-                    SystemSecondaryButton("后勤服务登录", { login = true })
+                    if (path.size == 4) {
+                        SystemSecondaryButton("在学校网页查询", { manualQuery = true })
+                    } else {
+                        SystemSecondaryButton("后勤服务登录", { login = true })
+                    }
                 }
             }
         }
     }
+    if (manualQuery) EnergyPortal(token, EnergyPage.Query(path) { meter ->
+        result = meter
+        failure = null
+        manualQuery = false
+    }) { manualQuery = false }
     if (login) EnergyPortal(token, EnergyPage.Login) { verified ->
         login = false
         if (verified) retry++

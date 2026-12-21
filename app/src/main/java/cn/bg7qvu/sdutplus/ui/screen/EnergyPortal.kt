@@ -20,6 +20,7 @@ import cn.bg7qvu.sdutplus.manager.SessionToken
 internal sealed class EnergyPage(val title: String) {
     object Login : EnergyPage("后勤服务登录")
     object Records : EnergyPage("缴费记录")
+    class Query(val path: List<EnergyOption>, val onRead: (Meter) -> Unit) : EnergyPage("学校网页查询")
     class Pay(val meter: Meter) : EnergyPage("充值电费")
 }
 
@@ -42,17 +43,38 @@ internal fun EnergyPortal(token: SessionToken, page: EnergyPage, dismiss: (Boole
         SystemConfirmDialog("请更新系统 WebView", "登录和缴费需要独立的网页环境。", { dismiss(false) }, { dismiss(false) }, showCancel = false)
         return
     }
+    var queryView by remember { mutableStateOf<WebView?>(null) }
     val pay = page as? EnergyPage.Pay
     var preparing by remember { mutableStateOf(pay != null) }
     var hint by remember { mutableStateOf(when (page) {
         EnergyPage.Login -> "请使用当前账号完成统一认证，回到后勤页面后将继续查询。"
         EnergyPage.Records -> "显示学校后勤系统中的缴费记录。"
+        is EnergyPage.Query -> "请选择照明插座和 ${page.path.first().label} ${page.path.last().label}，在网页查到余量后点「读取查询结果」。"
         is EnergyPage.Pay -> "正在核对 ${page.meter.title}…"
     }) }
     GlassSubpage(onDismiss = { dismiss(false) }) { close ->
         GlassPageScaffold(page.title, onBack = close) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
                 Text(hint, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+                if (page is EnergyPage.Query) {
+                    SystemSecondaryButton("读取查询结果", {
+                        val view = queryView
+                        if (view?.url != ENERGY_QUERY) {
+                            hint = "请先在学校网页完成登录并查询照明插座余量。"
+                        } else {
+                            view.readEnergySnapshot { html ->
+                                if (queryView !== view || view.url != ENERGY_QUERY) return@readEnergySnapshot
+                                val meter = try {
+                                    EnergyForm(html.orEmpty()).reading(page.path)
+                                } catch (e: EnergyQueryError) {
+                                    hint = e.detail
+                                    return@readEnergySnapshot
+                                }
+                                page.onRead(meter)
+                            }
+                        }
+                    }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), enabled = queryView != null)
+                }
                 AndroidView(
                     modifier = if (preparing) Modifier.size(1.dp) else Modifier.fillMaxWidth().weight(1f),
                     factory = { context ->
@@ -154,12 +176,17 @@ internal fun EnergyPortal(token: SessionToken, page: EnergyPage, dismiss: (Boole
                                 }
                             }
                             when (page) {
+                                is EnergyPage.Query -> {
+                                    queryView = this
+                                    loadUrl(ENERGY_QUERY)
+                                }
                                 EnergyPage.Login -> loadUrl(ENERGY_LOGIN)
                                 EnergyPage.Records -> loadUrl("$ENERGY_ROOT/pay/my_pay.aspx")
                                 is EnergyPage.Pay -> prepare()
                             }
                         }
                     }, onRelease = {
+                        queryView = null
                         task?.cancel()
                         it.stopLoading()
                         it.destroy()
