@@ -1,40 +1,35 @@
 package cn.bg7qvu.sdutplus.academic
 
-import cn.bg7qvu.sdutplus.model.SchoolConfig
+import cn.bg7qvu.sdutplus.SdutPortal
 import org.junit.Assert.*
 import org.junit.Test
 
 class AcademicWebLoginCompletionTest {
-    private val completion = "https://webvpn.lntu.edu.cn${cn.bg7qvu.sdutplus.academic.LegacySchoolFixtures.LNTU_BASE_PATH}/homeExt.action"
+    private val completion = "https://jw.sdut.edu.cn/jwglxt/xtgl/index_initMenu.html"
 
-    @Test fun eamsAcceptsTheSameCompletionPageWithAServletSessionSuffix() {
-        assertTrue(AcademicPasswordLoginGateway.matchesCompletion(completion, completion, true))
-        assertTrue(AcademicPasswordLoginGateway.matchesCompletion(completion, "$completion;jsessionid=SYNTHETIC123.node1#", true))
-        assertFalse(AcademicPasswordLoginGateway.matchesCompletion(completion, "$completion;jsessionid=SYNTHETIC123"))
-    }
-
-    @Test fun sessionSuffixDoesNotRelaxOriginPortOrExactPath() {
-        for (page in listOf(completion.replace("https:", "http:"), completion.replace(".edu.cn/", ".edu.cn:8443/"),
-            completion.replace("webvpn.lntu.edu.cn", "webvpn.lntu.edu.cn.evil.test"),
-            completion.replace("https://", "https://user@"), "$completion/extra;jsessionid=SYNTHETIC123",
-            "$completion;other=1;jsessionid=SYNTHETIC123", "$completion;jsessionid=SYNTHETIC123/extra",
-            "$completion%3Bjsessionid=SYNTHETIC123")) {
-            assertFalse(page, AcademicPasswordLoginGateway.matchesCompletion(completion, page, true))
-        }
+    @Test fun onlyTheExactTeachingHomeCompletesUnifiedLogin() {
+        assertTrue(SdutPortal.isHome("$completion?xh=synthetic#home"))
+        for (page in listOf(
+            AcademicSchoolProfiles.SDUT_SSO,
+            "https://authserver.sdut.edu.cn/authserver/login",
+            completion.replace("https:", "http:"),
+            completion.replace(".edu.cn/", ".edu.cn:8443/"),
+            completion.replace("jw.sdut.edu.cn", "jw.sdut.edu.cn.evil.test"),
+            completion.replace("https://", "https://user@"),
+            "$completion/extra", "$completion;jsessionid=SYNTHETIC"
+        )) assertFalse(page, SdutPortal.isHome(page))
     }
 
     @Test fun browserCookiesReplaceStaleValuesWithoutReplacingThePendingSession() {
-        val school = SchoolConfig("test", "合成学校", "webvpn.lntu.edu.cn", "https").apply {
-            academicSystem = "eams"; basePath = cn.bg7qvu.sdutplus.academic.LegacySchoolFixtures.LNTU_BASE_PATH
-        }
+        val school = AcademicSchoolProfiles.profiles.single().school()
         val session = AcademicSessionStore().session(school.id, "synthetic", school.fullBasePath)
         AcademicGatewayFactory.importBrowserCookie(school, session, "JSESSIONID=before-login; retained=synthetic")
         val epoch = session.epoch
-        AcademicGatewayFactory.importBrowserCookie(school, session, "JSESSIONID=after-login; vpn_ticket=synthetic")
+        AcademicGatewayFactory.importBrowserCookie(school, session, "JSESSIONID=after-login; route=synthetic")
         assertEquals(epoch, session.epoch)
         assertTrue(session.cookieHeader().contains("JSESSIONID=after-login"))
         assertFalse(session.cookieHeader().contains("before-login"))
         assertTrue(session.cookieHeader().contains("retained=synthetic"))
-        assertTrue(session.cookieHeader().contains("vpn_ticket=synthetic"))
+        assertTrue(session.cookieHeader().contains("route=synthetic"))
     }
 }

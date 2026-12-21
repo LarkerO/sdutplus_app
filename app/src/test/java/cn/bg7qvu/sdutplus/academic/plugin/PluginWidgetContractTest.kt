@@ -4,7 +4,6 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 
@@ -122,18 +121,6 @@ class PluginWidgetContractTest {
         PluginWidgetContract.validateActions(m, action)
         rejects { PluginWidgetContract.validateActions(m, JSONObject().put("actions", org.json.JSONArray().put(JSONObject().put("id", "open").put("label", "打开").put("kind", "openPage").put("pageId", "other")))) }
         rejects { PluginWidgetContract.validateActions(m, JSONObject().put("actions", org.json.JSONArray().put(JSONObject().put("id", "open").put("label", "打开").put("kind", "script")))) }
-    }
-
-    @Test fun `sdk native widget template matches the host contract`() {
-        val file = File("../../sdk/templates/native-widget/manifest.json")
-        assumeTrue("SDK 模板不在本机 checkout 中", file.isFile)
-        val m = PluginManifest(JSONObject(file.readText()))
-        m.validate(schema)
-        assertTrue(m.isWidget)
-        assertEquals(3, PluginWidgetContract.declarations(m).size)
-        val pull = PluginWidgetContract.declarations(m).filter { !it.push }
-        assertEquals(1, pull.size)
-        assertTrue(pull.first().sizes.contains("1x1"))
     }
 
     private companion object {

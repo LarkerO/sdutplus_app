@@ -34,10 +34,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 class LiquidInteractionDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val destinations = listOf(
-        BottomNavItem.Courses, BottomNavItem.Schedule, BottomNavItem.Grab,
-        BottomNavItem.Grades, BottomNavItem.Settings
-    )
+    private val destinations = BottomNavItem.entries
 
     @Test fun passwordSymbolReversesFromItsCurrentFrameAndReturnsToItsOriginalShape() {
         val revealed = mutableStateOf(false)
@@ -172,7 +169,7 @@ class LiquidInteractionDeviceTest {
             assertEquals(0, selected.intValue)
             assertTrue("cancel must not load another page", commits.isEmpty())
         }
-        compose.onNode(hasText("课程") and isSelectable()).assertIsSelected()
+        compose.onNode(hasText("课表") and isSelectable()).assertIsSelected()
     }
 
     @Test fun secondPointerCancelsNavigationTap() {
@@ -288,7 +285,7 @@ class LiquidInteractionDeviceTest {
         compose.onNodeWithTag("navigation-selection-indicator").assertDoesNotExist()
         compose.onAllNodes(isSelected()).assertCountEquals(0)
         compose.runOnIdle { minimized.value = false }
-        for (index in listOf(4, 1, 3)) {
+        for (index in destinations.indices.reversed()) {
             compose.onNodeWithTag("main-navigation").performTouchInput {
                 click(Offset(width * (index + 0.5f) / destinations.size, centerY))
             }
@@ -312,16 +309,16 @@ class LiquidInteractionDeviceTest {
         val selected = navigation()
         compose.mainClock.autoAdvance = false
         repeat(30) { iteration ->
-            val index = (iteration * 3 + 1) % destinations.size
+            val index = iteration % destinations.size
             compose.onNodeWithTag("main-navigation").performTouchInput {
                 click(Offset(width * (index + 0.5f) / destinations.size, centerY))
             }
             compose.mainClock.advanceTimeBy(32)
         }
         compose.mainClock.advanceTimeBy(2000)
-        compose.runOnIdle { assertEquals(3, selected.intValue) }
+        compose.runOnIdle { assertEquals(destinations.lastIndex, selected.intValue) }
         compose.onAllNodes(isSelected()).assertCountEquals(1)
-        compose.onNode(hasText("成绩") and isSelectable()).assertIsSelected()
+        compose.onNode(hasText("设置") and isSelectable()).assertIsSelected()
     }
 
     @Test fun bottomPickerOpensUpWithoutMovingFollowingContent() {

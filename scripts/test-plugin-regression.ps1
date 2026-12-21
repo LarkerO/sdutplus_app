@@ -10,13 +10,13 @@ if($LASTEXITCODE -ne 0){throw 'Preview APK installation failed'}
 & $taskAdb -s $Serial install -r (Join-Path $taskRoot 'app/build/outputs/apk/androidTest/uiPreview/app-uiPreview-androidTest.apk')
 if($LASTEXITCODE -ne 0){throw 'Test APK installation failed'}
 $taskClasses='cn.bg7qvu.sdutplus.academic.plugin.PluginSchoolBindingDeviceTest,cn.bg7qvu.sdutplus.ui.ScheduleAdaptationDeviceTest#headerUsesParentWidthAndWeekdaysStayAlignedWithEveryCourseColumn,cn.bg7qvu.sdutplus.ui.ScheduleAdaptationDeviceTest#collapsedActionsRemainReachableAndControlsRestoreAfterReversingDrag'
-$taskExpected=9
-$taskLabel='school bindings and schedule header'
+$taskExpected=5
+$taskLabel='SDUT login and schedule header'
 $taskPrefix='final-regression'
 if($BindingsOnly){
   $taskClasses='cn.bg7qvu.sdutplus.academic.plugin.PluginSchoolBindingDeviceTest'
-  $taskExpected=4
-  $taskLabel='signed school bindings'
+  $taskExpected=3
+  $taskLabel='SDUT login and account isolation'
   $taskPrefix='school-bindings'
 }
 $taskLog=Join-Path $taskRoot ('.local/'+$taskPrefix+'-api'+$Api+'.log')

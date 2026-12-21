@@ -7,13 +7,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-// API 30+ AtomicFile uses rename-over-existing, which Windows cannot emulate.
-// The same checks run on Android API 24 / 32 / 35 in PluginSchoolBindingDeviceTest.
 @Config(sdk = [24], application = android.app.Application::class)
 class PluginSchoolBindingTest : PluginSchoolBindingChecks() {
-    override fun testContext(): Context = RespondingSandboxContext(RuntimeEnvironment.getApplication()) { request, _ ->
-        check(request.getString("operation") == "__inspect")
-        // The Android counterpart runs the executable package in the actual QuickJS process.
-        PluginJson.success(org.json.JSONArray(PluginManifest.AUTH))
-    }
+    override fun testContext(): Context = RuntimeEnvironment.getApplication()
 }

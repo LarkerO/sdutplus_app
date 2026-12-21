@@ -221,9 +221,8 @@ class GlassLensContinuityDeviceTest {
     }
 
     @Test fun settledNavigationReplaysWithoutWaitingForBackdropReadback() {
-        val selected = mutableIntStateOf(3)
-        val destinations = listOf(BottomNavItem.Courses, BottomNavItem.Schedule,
-            BottomNavItem.Grab, BottomNavItem.Grades, BottomNavItem.Settings)
+        val destinations = BottomNavItem.entries
+        val selected = mutableIntStateOf(destinations.indexOf(BottomNavItem.Grades))
         compose.setContent {
             CourseSelectorTheme {
                 val backdrop = rememberLayerBackdrop()
@@ -262,7 +261,7 @@ class GlassLensContinuityDeviceTest {
             compose.mainClock.advanceTimeBy(256)
             assertTrue("The replay must settle without waiting for another background capture",
                 baseline.sameAs(capture("navigation-replay-settled")))
-            assertEquals(3, selected.intValue)
+            assertEquals(destinations.indexOf(BottomNavItem.Grades), selected.intValue)
         } finally {
             unblock.countDown()
             compose.mainClock.autoAdvance = true
