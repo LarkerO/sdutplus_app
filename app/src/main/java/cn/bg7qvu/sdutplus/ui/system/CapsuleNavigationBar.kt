@@ -230,19 +230,19 @@ fun CapsuleNavigationBar(
     ) {
         when {
             useGlass -> {
-                // 滚动最小化：整条玻璃横向收拢淡出，单胶囊液态弹出
+                // 滚动最小化：分段互斥淡出大底栏、淡入单胶囊，避免过渡期间两套 drawBackdrop 同时运行
                 val minimizeFraction by animateFloatAsState(
                     targetValue = if (collapsed) 1f else 0f,
                     animationSpec = MotionSpring.liquidSettle(),
                     label = "navMinimizeFraction"
                 )
-                if (minimizeFraction < 0.999f) {
+                if (minimizeFraction < 0.45f) {
                     Box(
                         modifier = Modifier.graphicsLayer {
-                            val f = minimizeFraction
-                            alpha = (1f - f * 1.6f).fastCoerceIn(0f, 1f)
-                            scaleX = 1f - 0.82f * f
-                            scaleY = 1f - 0.30f * f
+                            val f = (minimizeFraction / 0.45f).fastCoerceIn(0f, 1f)
+                            alpha = 1f - f
+                            scaleX = 1f - 0.38f * f
+                            scaleY = 1f - 0.14f * f
                             transformOrigin = TransformOrigin.Center
                         }
                     ) {
@@ -256,17 +256,16 @@ fun CapsuleNavigationBar(
                             enabled = !collapsed
                         )
                     }
-                }
-                if (minimizeFraction > 0.001f && hasSelection) {
+                } else if (hasSelection) {
                     MinimizedNavCapsule(
                         item = items.getOrElse(selectedTab) { items.first() },
                         iconPhase = { iconPlayback.phase(selectedTab.coerceAtLeast(0)) },
                         backdrop = requireNotNull(backdrop),
                         onClick = { if (collapsed) onExpandRequest() },
                         modifier = Modifier.graphicsLayer {
-                            val f = minimizeFraction
-                            alpha = ((f - 0.35f) / 0.65f).fastCoerceIn(0f, 1f)
-                            val scale = 0.55f + 0.45f * f
+                            val f = ((minimizeFraction - 0.45f) / 0.55f).fastCoerceIn(0f, 1f)
+                            alpha = f
+                            val scale = 0.65f + 0.35f * f
                             scaleX = scale
                             scaleY = scale
                             transformOrigin = TransformOrigin.Center

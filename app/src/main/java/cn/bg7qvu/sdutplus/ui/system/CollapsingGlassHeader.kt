@@ -136,37 +136,39 @@ internal fun StatusBarFrost(
     }
     val isLightTheme = appearance.usesDarkForeground
     val customWallpaper = cn.bg7qvu.sdutplus.manager.AppearanceSettingsManager.mode != cn.bg7qvu.sdutplus.manager.WallpaperMode.Preset
+    val clampedCollapse = collapse.coerceIn(0f, 1f)
     val tint = if (customWallpaper) appearance.surface else if (isLightTheme) {
-        Color.White.copy(alpha = 0.46f * collapse)
+        Color.White.copy(alpha = 0.46f)
     } else {
-        Color(0xFF1E2024).copy(alpha = 0.52f * collapse)
+        Color(0xFF1E2024).copy(alpha = 0.52f)
     }
+    val reportedTint = tint.copy(alpha = tint.alpha * clampedCollapse)
     val baseTint = wallpaperHeaderTint()
-    cn.bg7qvu.sdutplus.ui.theme.ReportStatusBarSurface(tint.compositeOver(baseTint))
+    cn.bg7qvu.sdutplus.ui.theme.ReportStatusBarSurface(reportedTint.compositeOver(baseTint))
+    if (clampedCollapse <= 0.01f) return
+    val solidStop = if (height > 0.dp) ((height - StatusBarFrostFade) / height).coerceIn(0f, 1f) else 0f
+    val tintBrush = remember(tint, solidStop) {
+        Brush.verticalGradient(0f to tint, solidStop to tint, 1f to tint.copy(alpha = 0f))
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(height)
-            .graphicsLayer { alpha = collapse.coerceIn(0f, 1f) }
-            .glassEdgeFadeBottom(StatusBarFrostFade)
+            .graphicsLayer { alpha = clampedCollapse }
+            // 固定 blur 半径并通过外层 alpha 渐显，避免滚动期间每帧重建 RenderEffect，
+            // 同时去掉 Offscreen + DstIn 离屏合成层。
             .drawBackdrop(
                 backdrop = backdrop,
                 shape = { RoundedCornerShape(0.dp) },
                 effects = {
-                    // vibrancy 必须也进 guard，见文件头注释第 2 条
-                    if (collapse > 0.01f) {
-                        vibrancy()
-                        val radius = GlassRecipe.TopBarBlurDp.dp.toPx() * collapse
-                        if (radius > 0.01f) blur(radius)
-                    }
+                    vibrancy()
+                    val radius = GlassRecipe.TopBarBlurDp.dp.toPx()
+                    if (radius > 0.01f) blur(radius)
                 },
-                // 【三个都必须显式关掉】库的默认值不是 null：全宽直角矩形的那圈边缘高光
-                // 在屏幕上只剩"下缘一道亮线"，而这个节点在展开态（collapse = 0）本来
-                // 一个像素都不该画——用户看到的"每页顶部一条横带"就是它。
                 highlight = { null },
                 shadow = { null },
                 innerShadow = { null },
-                onDrawSurface = { drawRect(tint) }
+                onDrawSurface = { drawRect(tintBrush) }
             )
     )
 }
@@ -200,6 +202,8 @@ internal fun HeaderGlassSlab(
         ), slabShape))
         return
     }
+    val clampedStrength = strength.coerceIn(0f, 1f)
+    if (clampedStrength <= 0.01f) return
     val isLightTheme = appearance.usesDarkForeground
     val customWallpaper = cn.bg7qvu.sdutplus.manager.AppearanceSettingsManager.mode != cn.bg7qvu.sdutplus.manager.WallpaperMode.Preset
     val accessibility = rememberGlassAccessibilityMode()
@@ -209,53 +213,53 @@ internal fun HeaderGlassSlab(
     }
     // 白雾压薄一档：玻璃感要来自边缘光与折射，白雾一厚就是一张白卡片
     val surface = if (customWallpaper) appearance.surface else if (isLightTheme) {
-        Color.White.copy(alpha = 0.22f * strength)
+        Color.White.copy(alpha = 0.22f)
     } else {
-        Color(0xFF1E2024).copy(alpha = 0.28f * strength)
+        Color(0xFF1E2024).copy(alpha = 0.28f)
     }
-    val sheen = Brush.verticalGradient(
-        0f to Color.White.copy(alpha = (if (isLightTheme) 0.24f else 0.12f) * strength),
-        0.55f to Color.Transparent,
-        1f to Color.Transparent
-    )
+    val sheen = remember(isLightTheme) {
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = if (isLightTheme) 0.24f else 0.12f),
+            0.55f to Color.Transparent,
+            1f to Color.Transparent
+        )
+    }
 
     Box(
         modifier = modifier
-            .graphicsLayer { alpha = strength.coerceIn(0f, 1f) }
+            .graphicsLayer { alpha = clampedStrength }
             .drawBackdrop(
                 backdrop = backdrop,
                 shape = { slabShape },
                 effects = {
-                    // vibrancy 必须也进 guard，见文件头注释第 2 条
-                    if (strength > 0.01f) {
-                        vibrancy()
-                        val params = resolvePhysicalLens(
-                            scope = this,
-                            material = material,
-                            minCornerRadiusPx = cornerRadius.toPx(),
-                            minDimensionPx = size.minDimension,
-                            interactionProgress = 0f,
-                            enableBlur = true,
-                            allowChromaticAberration = false,
-                            pressScalesRefraction = false
+                    // 固定 blur 与 lens 参数，由外层 graphicsLayer.alpha 控制显隐，
+                    // 避免折叠过渡时每帧重建 RenderEffect 与 AGSL 管线。
+                    vibrancy()
+                    val params = resolvePhysicalLens(
+                        scope = this,
+                        material = material,
+                        minCornerRadiusPx = cornerRadius.toPx(),
+                        minDimensionPx = size.minDimension,
+                        interactionProgress = 0f,
+                        enableBlur = true,
+                        allowChromaticAberration = false,
+                        pressScalesRefraction = false
+                    )
+                    if (params.blurPx > 0.01f) blur(params.blurPx)
+                    if (params.useLens) {
+                        lens(
+                            refractionHeight = params.refractionHeightPx,
+                            refractionAmount = params.refractionAmountPx,
+                            chromaticAberration = false
                         )
-                        val radius = params.blurPx * strength
-                        if (radius > 0.01f) blur(radius)
-                        if (params.useLens) {
-                            lens(
-                                refractionHeight = params.refractionHeightPx * strength,
-                                refractionAmount = params.refractionAmountPx * strength,
-                                chromaticAberration = false
-                            )
-                        }
                     }
                 },
-                highlight = { Highlight.Default.copy(alpha = 0.22f * strength) },
+                highlight = { Highlight.Default.copy(alpha = 0.22f) },
                 shadow = {
                     Shadow(
                         radius = 14.dp,
                         color = Color.Black.copy(
-                            alpha = (if (isLightTheme) 0.12f else 0.24f) * strength
+                            alpha = if (isLightTheme) 0.12f else 0.24f
                         )
                     )
                 },
@@ -265,7 +269,7 @@ internal fun HeaderGlassSlab(
                         radius = 8.dp,
                         offset = DpOffset(0.dp, 2.dp),
                         color = Color.Black.copy(
-                            alpha = (if (isLightTheme) 0.07f else 0.16f) * strength
+                            alpha = if (isLightTheme) 0.07f else 0.16f
                         )
                     )
                 },
@@ -280,7 +284,7 @@ internal fun HeaderGlassSlab(
             // 边缘光不依赖 AGSL，是 API 31/32 上唯一稳定成立的玻璃特征
             .glassRim(
                 shape = slabShape,
-                intensity = strength,
+                intensity = 1f,
                 isLightTheme = isLightTheme
             )
     )
