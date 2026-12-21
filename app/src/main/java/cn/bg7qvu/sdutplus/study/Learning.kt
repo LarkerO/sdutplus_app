@@ -40,7 +40,7 @@ internal enum class WorkState(val label: String) {
 internal data class LearningItem(
     val courseId: String, val course: String, val id: String, val title: String,
     val kind: String, val state: WorkState, val due: Long?, val url: String,
-    val progress: String = ""
+    val progress: String = "", val feed: String = ""
 ) {
     val group get() = courseId.ifBlank { "name:$course" }
     val key get() = listOf(group, if (state == WorkState.COURSE) "课程" else kind,
@@ -48,7 +48,7 @@ internal data class LearningItem(
     fun status(now: Long) = if (state == WorkState.OPEN && due != null && due <= now) WorkState.CLOSED else state
     fun json() = JSONObject().put("courseId", courseId).put("course", course).put("id", id)
         .put("title", title).put("kind", kind).put("state", state.name).put("due", due)
-        .put("url", url).put("progress", progress)
+        .put("url", url).put("progress", progress).put("feed", feed)
 }
 
 internal data class LearningData(
@@ -91,7 +91,7 @@ internal data class LearningData(
                 require(title.isNotBlank() && kind in setOf("作业","考试","任务","测试","互评","课程","AI课","共享课"))
                 val due = o.optLong("due", 0L).takeIf { it in 946684800000L..4102444800000L }
                 LearningItem(field("courseId"), field("course"), field("id"), title, kind,
-                    WorkState.valueOf(field("state")), due, site.link(o.optString("url")), field("progress"))
+                    WorkState.valueOf(field("state")), due, site.link(o.optString("url")), field("progress"), field("feed"))
             }
         }
     }

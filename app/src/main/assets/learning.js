@@ -76,6 +76,7 @@
         out.push(row(t.courseId || task.courseId,t.courseName || task.courseName,t.taskId ?? t.id ?? task.id,
           t.taskName || task.title || t.examName,exam?'考试':'作业',state,
           [7,8].includes(es) ? late || (end>Date.now()?end:null) : end,t.linkUrl || task.url));
+        out[out.length-1].feed = name==='findNoFinishTaskTotal' && +task.courseType!==3 && !t.taskName ? 'shared' : 'ai';
       }
     } else if (+j.status===1 && j.datas) {
       const d=j.datas, names = new Map((d.courseList || []).map(c=>[String(c.id),c.name || c.coursename]));
@@ -84,6 +85,7 @@
         const url = t.courseId ? '/meol/jpk/course/layout/newpage/index.jsp?courseId='+encodeURIComponent(t.courseId) : '/meol/personal.do';
         out.push(row(t.courseId,t.courseName || names.get(String(t.courseId)),t.id,t.title,kind,'OPEN',
           t.deadline || t.expiredTimeStr || t.endDate,url));
+        out[out.length-1].feed = 'etc';
       }
     }
     send(out.filter(t=>t.title));

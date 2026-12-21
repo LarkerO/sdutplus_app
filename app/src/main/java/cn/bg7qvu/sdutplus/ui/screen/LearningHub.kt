@@ -14,8 +14,6 @@ import cn.bg7qvu.sdutplus.study.*
 import cn.bg7qvu.sdutplus.ui.system.*
 import kotlinx.coroutines.*
 
-private const val KIND = "learning-v1"
-
 @Composable
 internal fun LearningEntry() {
     val user = UserManager.getInstance()
@@ -25,21 +23,25 @@ internal fun LearningEntry() {
     if (account.isBlank() || account != user.currentAccountStorageKey) return
     key(session.token) {
         val context = LocalContext.current
-        val store = remember { AcademicSnapshotStore.from(context, user.sessionState) }
         val owner = remember { AcademicDataScope.forSchool(account, school) }
         val scope = rememberCoroutineScope()
         var data by remember { mutableStateOf<Map<LearningSite, LearningData>>(emptyMap()) }
         var busy by remember { mutableStateOf(true) }
         var open by remember { mutableStateOf(false) }
-        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-        LaunchedEffect(Unit) {
-            data = withContext(Dispatchers.IO) {
-                LearningSite.entries.associateWith { site ->
-                    val obj = store.read(owner, KIND, site.name)?.data
-                    runCatching { obj?.let { LearningData.read(site, it) } }.getOrNull() ?: LearningData()
-                }
+        val requested by LearningDeadlines.navigation.collectAsState()
+        LaunchedEffect(requested, busy) {
+            if (!busy && requested == AcademicDataScope.accountPrefix(account)) {
+                open = true
+                LearningDeadlines.navigation.value = null
             }
+        }
+        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        val revision by LearningStore.revision.collectAsState()
+        LaunchedEffect(revision) {
+            data = withContext(Dispatchers.IO) { LearningStore.load(context, owner) }
             busy = false
+        }
+        LaunchedEffect(Unit) {
             while (true) { now = System.currentTimeMillis(); delay(30000) }
         }
         val pending = data.values.sumOf { it.pending(now) }
@@ -52,13 +54,10 @@ internal fun LearningEntry() {
                     busy = true
                     scope.launch {
                         try {
-                            val old = data.getValue(site)
-                            val updated = change?.invoke(old) ?: LearningData()
-                            val ok = withContext(Dispatchers.IO) {
-                                store.save(owner, KIND, site.name, updated.json(), session.token)
+                            val updated = withContext(Dispatchers.IO) {
+                                LearningStore.update(context, owner, session.token, site, change)
                             }
-                            if (ok && user.sessionState.isCurrent(session.token)) {
-                                if (change == null) LearningProfiles.retire(context, account, site)
+                            if (updated != null && user.sessionState.isCurrent(session.token)) {
                                 data = data + (site to updated)
                                 GlassToaster.show(if (change == null) "已解除本地关联" else "已更新学习待办")
                             } else GlassToaster.show("未能保存，请检查当前账号")
@@ -83,6 +82,8 @@ private fun LearningHub(account: String, data: Map<LearningSite, LearningData>, 
     var unlink by remember { mutableStateOf<LearningSite?>(null) }
     var expired by remember { mutableStateOf(setOf<LearningSite>()) }
     val sites = LearningSite.entries
+    val context = LocalContext.current
+    val revision by LearningStore.revision.collectAsState()
     val selected = if (filter == 0) sites else listOf(sites[filter - 1])
     val tasks = selected.flatMap { site -> data.getValue(site).visible().map { site to it } }
         .sortedBy { it.second.due ?: Long.MAX_VALUE }
@@ -99,10 +100,13 @@ private fun LearningHub(account: String, data: Map<LearningSite, LearningData>, 
                 SystemSegmentedControl(listOf("全部") + sites.map { it.label }, filter, { filter = it })
             }
             if (tab == 2) {
+                item { LearningPreferences(account, data, now) }
                 item { SystemCard { Text("网页登录后查看课程、作业或考试，再确认导入。平台数据按当前教务账号保存，切换平台身份前请先解绑。", style = MaterialTheme.typography.bodyMedium) } }
                 for (site in sites) item {
                     val source = data.getValue(site)
-                    val last = if (source.synced > 0) "上次导入 " + learningTime(source.synced) else "尚未导入"
+                    val status = remember(revision, account, site) { LearningSync.status(context, account, site) }
+                    val last = if (source.synced > 0) listOf("上次更新 " + learningTime(source.synced), status)
+                        .filter { it.isNotBlank() }.joinToString(" · ") else "尚未导入"
                     InsetGroupedSection(header = site.label, footer = last) {
                         InsetGroupedRow(if (site in expired) "重新登录" else "登录与同步",
                             subtitle = "在官方页面读取 · 待完成 ${source.pending(now)} 项", enabled = !busy,

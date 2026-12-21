@@ -56,6 +56,12 @@ class LearningHubTest {
         compose.onNodeWithText("待办").performClick()
         compose.onNodeWithText("学习通样例").assertExists()
         compose.onNodeWithText("平台").performClick()
+        compose.onNodeWithText("作业截止提醒").assertExists()
+        compose.onNodeWithText("仅 2 小时").performClick()
+        compose.runOnIdle { assertTrue(LearningDeadlines.mode(app,account) == DeadlineMode.SHORT) }
+        compose.onNodeWithText("关闭").performClick()
+        compose.runOnIdle { assertTrue(LearningDeadlines.mode(app,account) == DeadlineMode.OFF) }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("登录与同步"))
         compose.onAllNodesWithText("登录与同步").onFirst().assertExists()
     }
 }

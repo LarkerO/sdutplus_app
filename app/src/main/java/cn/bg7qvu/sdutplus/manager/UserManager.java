@@ -360,6 +360,7 @@ public class UserManager {
             cn.bg7qvu.sdutplus.schedule.ScheduleReminderScheduler.get(appContext).clearAccount(storageKey);
             GradeBrowsePreferences.from(appContext).removeAccount(storageKey);
             cn.bg7qvu.sdutplus.study.LearningProfiles.clear(appContext, storageKey);
+            cn.bg7qvu.sdutplus.study.LearningDeadlines.remove(appContext, storageKey);
             cn.bg7qvu.sdutplus.study.AcademicSnapshotStore.from(appContext, sessionState).removeAccount(storageKey);
             cn.bg7qvu.sdutplus.academic.plugin.widget.PluginWidgets.INSTANCE.academicAccountChanged(appContext);
         }

@@ -6,7 +6,7 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-/** Explicit, read-only refresh using the user's isolated 学习通 browser session. */
+/** Read-only refresh using the user's isolated 学习通 browser session. */
 internal object ChaoxingReader {
     private const val CATALOG = "https://mooc1-api.chaoxing.com/mycourse/backclazzdata?view=json&rss=1"
     private const val TASKS = "https://mooc1.chaoxing.com/mooc-ans/work/api/task"
@@ -85,7 +85,8 @@ internal object ChaoxingReader {
                 result.addAll(rows)
                 seen += rows.size
                 val total = json.optInt("total", -1)
-                if (total >= 0 && seen >= total || total < 0 && rows.size < 100) break
+                require(total < 0 || seen <= total)
+                if (seen == total || total < 0 && rows.size < 100) break
                 require(rows.isNotEmpty() && page < 10)
             }
         }

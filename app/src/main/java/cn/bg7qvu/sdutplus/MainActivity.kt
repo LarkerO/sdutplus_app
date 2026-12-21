@@ -163,6 +163,7 @@ class MainActivity : FragmentActivity() {
         PluginPages.accept(intent, restoring = savedInstanceState != null)
         if (savedInstanceState == null) cn.bg7qvu.sdutplus.schedule.CourseReminderNavigation.accept(intent)
         if (savedInstanceState == null) cn.bg7qvu.sdutplus.schedule.ScheduleWidgetNavigation.accept(intent)
+        if (savedInstanceState == null) cn.bg7qvu.sdutplus.study.LearningDeadlines.accept(intent)
 
         val userManager = UserManager.getInstance()
         cn.bg7qvu.sdutplus.network.CourseApiClient.getInstance().init(this)
@@ -202,6 +203,7 @@ class MainActivity : FragmentActivity() {
         PluginPages.accept(intent)
         cn.bg7qvu.sdutplus.schedule.CourseReminderNavigation.accept(intent)
         cn.bg7qvu.sdutplus.schedule.ScheduleWidgetNavigation.accept(intent)
+        cn.bg7qvu.sdutplus.study.LearningDeadlines.accept(intent)
     }
 }
 
@@ -265,6 +267,14 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
         pageHistory = pageHistory.filter { PluginPages.registry.page(it) != null }
     }
     val reminderRequest = cn.bg7qvu.sdutplus.schedule.CourseReminderNavigation.requestedId
+    val learningRequest by cn.bg7qvu.sdutplus.study.LearningDeadlines.navigation.collectAsState()
+    LaunchedEffect(learningRequest, currentAccountStorageKey) {
+        if (learningRequest != null) {
+            if (learningRequest == cn.bg7qvu.sdutplus.study.AcademicDataScope.accountPrefix(currentAccountStorageKey))
+                openPage("app.settings")
+            else cn.bg7qvu.sdutplus.study.LearningDeadlines.navigation.value = null
+        }
+    }
     val widgetRequest = cn.bg7qvu.sdutplus.schedule.ScheduleWidgetNavigation.requested
     LaunchedEffect(widgetRequest, currentAccountStorageKey) {
         widgetRequest?.let {

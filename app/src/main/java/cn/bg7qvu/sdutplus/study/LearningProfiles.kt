@@ -12,6 +12,9 @@ internal object LearningProfiles {
     private fun prefs(context: Context) = context.getSharedPreferences("learning_profiles", Context.MODE_PRIVATE)
     private fun key(account: String, site: LearningSite) = AcademicDataScope.accountPrefix(account) + site.name
 
+    fun existing(context: Context, account: String, site: LearningSite): String? =
+        prefs(context).getString(key(account, site), null)
+
     @Synchronized
     fun get(context: Context, account: String, site: LearningSite): String {
         val storage = prefs(context)

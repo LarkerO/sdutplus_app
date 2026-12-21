@@ -27,6 +27,7 @@ class CourseApplication : Application() {
             AppearanceSettingsManager.initialize(this)
             AppThemeCoordinator.initialize(this)
             cn.bg7qvu.sdutplus.schedule.ScheduleReminderScheduler.get(this).start(this)
+            cn.bg7qvu.sdutplus.study.LearningDeadlines.start(this)
             cn.bg7qvu.sdutplus.schedule.ClassQuietManager.get(this).start(this)
             cn.bg7qvu.sdutplus.schedule.ScheduleWidgetUpdater.start(this)
         }
