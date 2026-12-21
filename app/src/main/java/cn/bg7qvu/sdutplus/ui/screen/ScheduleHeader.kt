@@ -125,25 +125,20 @@ fun WeekHeaderCompact(
     val lift = collapseFraction.coerceIn(0f, 1f)
     val collapsedControls = lift >= 0.5f
     val effectiveBackdrop = sampleBackdrop?.takeIf { isBackdropSupported() }
-    val headerBackdrop = if (effectiveBackdrop != null) rememberLayerBackdrop() else null
-    val controlBackdrop = if (effectiveBackdrop != null && headerBackdrop != null)
-        rememberCombinedBackdrop(effectiveBackdrop, headerBackdrop) else null
-    val headerLens = if (controlBackdrop != null) rememberGlassLensRegion(
-        "schedule-header", currentWeek, selectedDay, lift >= 0.99f,
-        freshness = LocalPageGlassFreshness.current
-    ) { coordinates -> drawBackdropSource(controlBackdrop, density, coordinates) } else null
+    // 顶栏控件直接复用静态壁纸层，避免与内容捕获层、顶栏玻璃条形成三层级联重录。
+    val controlBackdrop = LocalAppBackdrop.current?.takeIf { isBackdropSupported() } ?: effectiveBackdrop
     ProvideWallpaperAppearance(appearance) {
     Box(Modifier.fillMaxWidth().height(statusHeight + height).testTag("schedule-header").wallpaperRegion(region)
-        .then(wallpaperHeaderScrim()).glassLensAnchor(headerLens)) {
+        .then(wallpaperHeaderScrim())) {
         // The sampled surface is a sibling of the controls, never their parent.
-        Box(Modifier.matchParentSize().then(if (headerBackdrop != null) Modifier.layerBackdrop(headerBackdrop) else Modifier)) {
+        Box(Modifier.matchParentSize()) {
             val floatingPanel = Modifier.fillMaxSize().padding(start = 10.dp, end = 10.dp,
                 top = statusHeight + 4.dp, bottom = 4.dp)
             StatusBarFrost(statusHeight + 1.dp, lift, effectiveBackdrop)
             HeaderGlassSlab(strength = lift, backdrop = effectiveBackdrop, cornerRadius = 26.dp,
                 modifier = floatingPanel)
         }
-        CompositionLocalProvider(LocalControlBackdrop provides controlBackdrop, LocalGlassLensAnchor provides headerLens) {
+        CompositionLocalProvider(LocalControlBackdrop provides controlBackdrop) {
         Column(Modifier.fillMaxWidth().statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().height(actionHeight).padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

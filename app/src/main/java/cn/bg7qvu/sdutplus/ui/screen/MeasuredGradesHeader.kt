@@ -57,12 +57,8 @@ internal fun MeasuredGradesHeader(
         if (reduced) androidx.compose.animation.core.snap() else MotionProfile.iconSpring(), label = "grade-share")
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val effectiveBackdrop = backdrop?.takeIf { isBackdropSupported() }
-    val layer = if (effectiveBackdrop != null) rememberLayerBackdrop() else null
-    val controlBackdrop = if (effectiveBackdrop != null && layer != null)
-        rememberCombinedBackdrop(effectiveBackdrop, layer) else null
-    val anchor = if (controlBackdrop != null) rememberGlassLensRegion("grades-chips", selected, refreshing, showShare,
-        (p * 8).toInt(), freshness = LocalPageGlassFreshness.current,
-        drawSource = { drawBackdropSource(controlBackdrop, density, it) }) else null
+    // 顶栏小控件直接采样静态壁纸层，不再对顶栏玻璃条做二次 layerBackdrop 嵌套捕获。
+    val controlBackdrop = LocalAppBackdrop.current?.takeIf { isBackdropSupported() } ?: effectiveBackdrop
     val measurer = rememberTextMeasurer()
     val tabStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium)
     val minTabWidth = tabs.sumOf { label ->
@@ -70,13 +66,13 @@ internal fun MeasuredGradesHeader(
     }
 
     ProvideWallpaperAppearance(appearance) {
-    Box(Modifier.fillMaxWidth().wallpaperRegion(wallpaperRegion).glassLensAnchor(anchor).then(wallpaperHeaderScrim())) {
-        Box(Modifier.matchParentSize().then(if (layer != null) Modifier.layerBackdrop(layer) else Modifier)) {
+    Box(Modifier.fillMaxWidth().wallpaperRegion(wallpaperRegion).then(wallpaperHeaderScrim())) {
+        Box(Modifier.matchParentSize()) {
             StatusBarFrost(statusBar + 1.dp, p, effectiveBackdrop)
             HeaderGlassSlab(((p - 0.35f) / 0.65f).coerceIn(0f, 1f), effectiveBackdrop, 26.dp,
                 Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = statusBar + 6.dp, bottom = 4.dp))
         }
-        CompositionLocalProvider(LocalControlBackdrop provides controlBackdrop, LocalGlassLensAnchor provides anchor) {
+        CompositionLocalProvider(LocalControlBackdrop provides controlBackdrop) {
             Layout(modifier = Modifier.fillMaxWidth().testTag("grades-header"), content = {
                 Column(Modifier.testTag("grades-title").semantics { if (p > 0.95f) hideFromAccessibility() }) {
                     Text("成绩与考试", fontSize = 28.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold,

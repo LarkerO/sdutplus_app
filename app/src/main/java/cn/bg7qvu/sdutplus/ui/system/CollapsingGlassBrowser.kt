@@ -63,15 +63,13 @@ internal fun CollapsingGlassBrowser(
     val wallpaper = LocalAppBackdrop.current?.takeIf { isBackdropSupported() }
     val listLayer = if (wallpaper != null) rememberLayerBackdrop() else null
     val pageBackdrop = if (wallpaper != null && listLayer != null) rememberCombinedBackdrop(wallpaper, listLayer) else null
-    val slab = if (pageBackdrop != null) rememberLayerBackdrop() else null
-    val controlsBackdrop = if (pageBackdrop != null && slab != null) rememberCombinedBackdrop(pageBackdrop, slab) else null
+    // 顶栏按钮与分页条直接采样静态壁纸，不再对玻璃条做二次 layerBackdrop 嵌套重录。
+    val controlsBackdrop = wallpaper
     val freshness = remember { GlassLensFreshness() }
     LaunchedEffect(state) {
         snapshotFlow { Triple(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, state.isScrollInProgress) }
             .collect { if (it.third) freshness.onScroll() else freshness.onSettled() }
     }
-    val lens = if (controlsBackdrop != null) rememberGlassLensRegion("plugin-header", selectedTab,
-        freshness = freshness) { drawBackdropSource(controlsBackdrop, density, it) } else null
     var toolbarBounds by remember { mutableStateOf(Rect.Zero) }
     BoxWithConstraints(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(
         WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
@@ -95,19 +93,17 @@ internal fun CollapsingGlassBrowser(
                     content()
                 }
                 }
-                Box(Modifier.fillMaxWidth().height(status + headerHeight).testTag("browser-toolbar")
-                    .glassLensAnchor(lens)
-) {
+                Box(Modifier.fillMaxWidth().height(status + headerHeight).testTag("browser-toolbar")) {
                     // This sibling catches empty-toolbar taps without cancelling child gestures.
                     Box(Modifier.matchParentSize().pointerInput(Unit) {
                         awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
                     })
-                    Box(Modifier.matchParentSize().then(if (slab != null) Modifier.layerBackdrop(slab) else Modifier)) {
+                    Box(Modifier.matchParentSize()) {
                         StatusBarFrost(status + 1.dp, collapse, pageBackdrop)
                         HeaderGlassSlab(collapse, pageBackdrop, 26.dp,
                             Modifier.fillMaxSize().padding(start = 10.dp, end = 10.dp, top = status + 4.dp, bottom = 4.dp))
                     }
-                    CompositionLocalProvider(LocalControlBackdrop provides controlsBackdrop, LocalGlassLensAnchor provides lens,
+                    CompositionLocalProvider(LocalControlBackdrop provides controlsBackdrop,
                         LocalPageGlassFreshness provides freshness, LocalOverlayControls provides toolbarBounds) {
                         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = status + 4.dp, bottom = 4.dp)) {
                             Row(Modifier.fillMaxWidth().height(52.dp).onGloballyPositioned {

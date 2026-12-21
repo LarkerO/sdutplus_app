@@ -401,8 +401,19 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
         // web page. Glass chrome uses wallpaper; no Chromium display lists are replayed.
         val webContentPresent = (navigationMotion.pages.keys.mapNotNull { routes.getOrNull(it) } + selectedPage)
             .any { route -> registeredPages.any { it.id == route && it.renderer == "web" } }
-        val capturedPageBackdrop = if (useGlass && !webContentPresent) rememberLayerBackdrop() else null
-        val navBarBackdrop = capturedPageBackdrop ?: wallpaperBackdrop
+        val modalOverlayActive = dialogHostState.currentDialog != null ||
+            dialogHostState.pageProgress > 0.001f ||
+            (!session.expired && updateState.showDialog()) ||
+            (sessionNotice.token == session.token && sessionNotice.visible && isTokenExpired)
+        // 仅在弹窗/模态浮层展示期间按需捕获页面内容；日常滚动与切页直接采样静态壁纸，
+        // 避免整棵页面树每帧全屏重录到 GraphicsLayer 拖垮动画帧率。
+        val capturedPageBackdrop = if (useGlass && !webContentPresent && modalOverlayActive) {
+            rememberLayerBackdrop()
+        } else {
+            null
+        }
+        val modalBackdrop = capturedPageBackdrop ?: wallpaperBackdrop
+        val navBarBackdrop = wallpaperBackdrop
 
         // 顶栏把底边写进这里，通知覆盖层据此落位，避免压住顶栏按钮
         val noticeAnchorState = remember { NoticeAnchorState() }
@@ -452,15 +463,15 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
         // 所以一张就够；将来若有别的档位要 blur→lens，它得自己再建一张 ——
         // 差一档模糊，折射里的内容就和屏幕上的对不上。
         val modalLensBlurPx = with(appLensDensity) { GlassRecipe.DialogBlurDp.dp.toPx() }
-        val modalLensAnchor = if (navBarBackdrop != null) {
+        val modalLensAnchor = if (modalBackdrop != null) {
             cn.bg7qvu.sdutplus.ui.system.glass.rememberGlassLensRegion(
                 tag = "app-modal",
-                keys = arrayOf(selectedTab, session.token, dialogHostState.currentDialog, navBarBackdrop),
-                freshness = lensFreshness,
+                keys = arrayOf(selectedTab, session.token, dialogHostState.currentDialog, modalBackdrop),
+                freshness = if (capturedPageBackdrop != null) lensFreshness else null,
                 // 壁纸同上，由锚点自己盯
                 drawSource = { coords ->
                     drawBlurred(modalLensBlurPx) {
-                        drawBackdropSource(navBarBackdrop, appLensDensity, coords)
+                        drawBackdropSource(modalBackdrop, appLensDensity, coords)
                     }
                 }
             )
@@ -471,7 +482,7 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
         CompositionLocalProvider(
             LocalAppBackdrop provides wallpaperBackdrop,
             LocalControlBackdrop provides wallpaperBackdrop,
-            LocalModalBackdrop provides navBarBackdrop,
+            LocalModalBackdrop provides modalBackdrop,
             LocalAppOverlayBottomInset provides navBarContentInset,
             LocalDialogHost provides dialogHostState,
             LocalPageDataState provides pageData,
