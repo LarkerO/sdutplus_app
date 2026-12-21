@@ -42,6 +42,8 @@ class LoginActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "LoginActivity"
+        const val EXTRA_ACADEMIC_PASSWORD = "academic_password"
+        const val EXTRA_OPEN_PORTAL = "open_portal"
         const val EXTRA_RETURN_TO_CALLER = "return_to_caller"
     }
 
@@ -67,6 +69,7 @@ class LoginActivity : ComponentActivity() {
     private var bindingUsedCount by mutableStateOf(0)
     private var bindingUsedNames by mutableStateOf<Set<String>>(emptySet())
     private var pendingCookie by mutableStateOf("")
+    private var pendingCas: cn.bg7qvu.sdutplus.manager.CasCredential? = null
     private var pendingPasswordLogin by mutableStateOf(false)
 
     // Password Login State
@@ -139,7 +142,10 @@ class LoginActivity : ComponentActivity() {
         lifecycleScope.launch {
             // 🔧 关键修复：如果是为了“重新登录”而跳转过来的，不要执行自动登录检查
             val forceRelogin = intent.getBooleanExtra("force_relogin", false)
-            if (forceRelogin) {
+            if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_OPEN_PORTAL, false)) {
+                manualLoginInteraction = true
+                openWebView()
+            } else if (forceRelogin) {
                 errorMessage = "请重新登录以继续使用"
             } else if (!manualLoginInteraction) {
                 // 检查是否有保存的有效登录状态
@@ -166,6 +172,8 @@ class LoginActivity : ComponentActivity() {
                         openWebView()
                     },
                     onManageBindings = { manualLoginInteraction = true; showBindingManager = true },
+                    initialAcademicPassword = intent.getBooleanExtra(EXTRA_ACADEMIC_PASSWORD, false),
+                    onCasLogin = ::handleCasLogin,
                     onPasswordLogin = { username, password ->
                         handlePasswordLogin(username, password)
                     },
@@ -482,8 +490,12 @@ class LoginActivity : ComponentActivity() {
         userManager.studentId = bindingStudentId
         userManager.studentName = studentName
         
-        // 保存 Cookie 用于下次自动登录
-        if (pendingPasswordLogin) {
+        val cas = pendingCas
+        if (cas != null) {
+            if (!userManager.saveCasLogin(cas.username, cookieStr.trim(), cas.password)) {
+                Toast.makeText(this, "本机无法加密保存账号密码，本次仅保存登录会话", Toast.LENGTH_LONG).show()
+            }
+        } else if (pendingPasswordLogin) {
             userManager.savePasswordLogin(
                 pendingPasswordUsername,
                 cookieStr.trim(),
@@ -511,6 +523,37 @@ class LoginActivity : ComponentActivity() {
     }
 
     // ============ 密码登录 ============
+
+    private fun handleCasLogin(username: String, password: String) {
+        val school = selectedLoginSchool ?: return
+        if (isLoading || username.isBlank() || password.isBlank()) return
+        manualLoginInteraction = true
+        invalidateLoginAttempt()
+        val generation = academicValidationGeneration
+        val sessions = UserManager.getInstance().sessionState
+        val expected = sessions.token
+        isLoading = true
+        errorMessage = null
+        validationJob = lifecycleScope.launch {
+            val verified = try {
+                cn.bg7qvu.sdutplus.login.SdutCas().login(school, username, password)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { null }
+            if (generation != academicValidationGeneration || isFinishing || isDestroyed) return@launch
+            isLoading = false
+            if (!sessions.isCurrent(expected)) {
+                errorMessage = "当前账号已变化，请重试"
+                return@launch
+            }
+            if (verified == null) {
+                errorMessage = "统一认证未完成，请在学校网页核对账号并完成验证。"
+                openWebView()
+                return@launch
+            }
+            pendingCas = cn.bg7qvu.sdutplus.manager.CasCredential(username, password)
+            finishAcademicLogin(school, verified.cookie, verified.name, verified.id)
+        }
+    }
 
     private fun handlePasswordLogin(username: String, password: String) {
         val school = selectedLoginSchool
@@ -698,6 +741,7 @@ class LoginActivity : ComponentActivity() {
     }
 
     private fun discardPendingPasswordLogin() {
+        pendingCas = null
         activePasswordLoginGateway?.clearSensitiveState()
         activePasswordLoginGateway = null
         pendingPasswordSchool = null

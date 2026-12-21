@@ -88,6 +88,8 @@ fun LoginScreen(
     isLoading: Boolean = false,
     errorMessage: String? = null,
     cookieValue: String = "",
+    initialAcademicPassword: Boolean = false,
+    onCasLogin: ((String, String) -> Unit)? = null,
     // Password login
     onPasswordLogin: ((username: String, password: String) -> Unit)? = null,
     captchaImageBytes: ByteArray? = null,
@@ -104,7 +106,10 @@ fun LoginScreen(
 ) {
     val form: LoginFormState = androidx.lifecycle.viewmodel.compose.viewModel()
     var cookie by form::cookie
-    var loginTab by rememberSaveable { mutableStateOf(if (onPasswordLogin != null) 0 else 1) }
+    val methods = listOfNotNull(onCasLogin?.let { "统一认证" }, onPasswordLogin?.let { "教务密码" }, "Cookie")
+    var loginTab by rememberSaveable { mutableStateOf(if (initialAcademicPassword && methods.size == 3) 1 else 0) }
+    val cas = methods[loginTab] == "统一认证"
+    val submitPassword = if (cas) onCasLogin else if (methods[loginTab] == "教务密码") onPasswordLogin else null
     var username by rememberSaveable { mutableStateOf("") }
     var password by form::password
     var showCaptchaDialog by remember { mutableStateOf(false) }
@@ -221,7 +226,7 @@ fun LoginScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = if (loginTab == 0 && onPasswordLogin != null) "登录教务系统" else "Cookie 登录",
+                                text = if (cas) "统一身份认证" else if (submitPassword != null) "登录教务系统" else "Cookie 登录",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -234,8 +239,8 @@ fun LoginScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                         
                         Text(
-                            text = if (loginTab == 0 && onPasswordLogin != null) {
-                                "使用教务系统的学号与密码登录"
+                            text = if (submitPassword != null) {
+                                if (cas) "推荐使用学校统一认证账号，支持自动续登" else "使用教务系统的学号与独立密码登录"
                             } else {
                                 "请从浏览器复制教务系统登录后的会话 Cookie"
                             },
@@ -246,25 +251,24 @@ fun LoginScreen(
                         
                         Spacer(modifier = Modifier.height(32.dp))
                         
-                        SystemSecondaryButton(
-                            text = "山东理工大学统一身份认证",
-                            onClick = { if (!isLoading) onOpenWebView() },
-                            modifier = Modifier.fillMaxWidth().height(56.dp)
-                        )
-                        Spacer(Modifier.height(20.dp))
-
                         // 登录方式切换
-                        if (onPasswordLogin != null) {
+                        if (methods.size > 1) {
                             SystemSegmentedControl(
-                                options = listOf("密码登录", "Cookie 登录"),
+                                options = methods,
                                 selectedIndex = loginTab,
-                                onSelect = { loginTab = it },
+                                onSelect = {
+                                    if (!isLoading && it != loginTab) {
+                                        password = ""
+                                        showPassword = false
+                                        loginTab = it
+                                    }
+                                },
                                 backdrop = backdrop
                             )
                             Spacer(modifier = Modifier.height(16.dp))
                         }
 
-                        if (loginTab == 0 && onPasswordLogin != null) {
+                        if (submitPassword != null) {
                             // 密码登录表单
                             Text(
                                 text = "账号密码",
@@ -279,8 +283,8 @@ fun LoginScreen(
                                 value = username,
                                 onValueChange = { username = it },
                                 modifier = Modifier.fillMaxWidth(),
-                                placeholder = "学号",
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                placeholder = if (cas) "统一认证账号" else "学号",
+                                keyboardOptions = KeyboardOptions(keyboardType = if (cas) KeyboardType.Text else KeyboardType.Number),
                                 minHeight = 50.dp
                             )
 
@@ -327,7 +331,8 @@ fun LoginScreen(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "统一身份认证请使用上方入口。此处仅填写教务系统独立密码。",
+                                        text = if (cas) "登录成功后，账号和密码将加密保存在本机，用于自动续登。可在设置中删除，或选择下方网页登录。"
+                                            else "请使用教务独立密码。登录成功后密码将加密保存在本机。",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = SemanticInfo,
                                         lineHeight = 16.sp
@@ -381,10 +386,10 @@ fun LoginScreen(
                         Spacer(modifier = Modifier.height(32.dp))
                         
                         // Login Button
-                        if (loginTab == 0 && onPasswordLogin != null) {
+                        if (submitPassword != null) {
                             SystemPrimaryButton(
-                                text = if (isLoading) "登录中…" else "密码登录",
-                                onClick = { onPasswordLogin(username, password) },
+                                text = if (isLoading) "登录中…" else if (cas) "统一认证登录" else "教务密码登录",
+                                onClick = { submitPassword(username.trim(), password) },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(56.dp),
@@ -403,37 +408,12 @@ fun LoginScreen(
 
                         Spacer(modifier = Modifier.height(16.dp))
 
-                        // WebView Cookie Button - 密码模式下点击自动切换到 Cookie 登录
-                        if (loginTab == 0 && onPasswordLogin != null) {
-                            // 密码模式：不显示内嵌浏览器按钮，显示提示文字
-                            TextButton(
-                                onClick = { loginTab = 1 },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = "切换到 Cookie 登录 →",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        } else {
-                            SystemSecondaryButton(
-                                text = "打开学校统一身份认证",
-                                onClick = onOpenWebView,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(56.dp),
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.OpenInBrowser,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(20.dp),
-                                        tint = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                            )
-                        }
-                        
+                        SystemSecondaryButton(
+                            text = "统一认证网页登录",
+                            onClick = { password = ""; onOpenWebView() },
+                            enabled = !isLoading,
+                            modifier = Modifier.fillMaxWidth().height(56.dp)
+                        )
                         Spacer(modifier = Modifier.height(20.dp))
 
                         cn.bg7qvu.sdutplus.ui.system.InsetGroupedSection {

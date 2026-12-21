@@ -166,7 +166,7 @@ fun SettingsRoute(
             .map { it.key }
             .toSet()
         currentAccountKey = userManager.currentAccountKey
-        canRefreshCookie = userManager.loginMode == "password"
+        canRefreshCookie = userManager.loginMode in setOf("password", "cas")
         quotaInfo = if (isSuper) {
             "无限制"
         } else {
@@ -760,7 +760,7 @@ private fun QuotaStatusDialog(
                                         fontWeight = FontWeight.Medium
                                     )
                                     Text(
-                                        text = "${account.accountIdText} · ${if (account.loginMode == "password") "密码登录" else "Cookie 登录"}",
+                                        text = "${account.accountIdText} · ${account.loginMethodLabel()}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -871,7 +871,7 @@ private fun AccountManagerDialog(
                                     )
                                     Text(
                                         text = "${account.accountIdText} · " +
-                                            if (account.loginMode == "password") "密码登录" else "Cookie 登录",
+                                            account.loginMethodLabel(),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -989,4 +989,10 @@ fun SimpleConfirmDialog(
         confirmText = confirmText,
         showCancel = showCancel
     )
+}
+
+private fun UserManager.AccountRecord.loginMethodLabel() = when (loginMode) {
+    "cas" -> "统一认证"
+    "password" -> "教务密码"
+    else -> "Cookie 登录"
 }

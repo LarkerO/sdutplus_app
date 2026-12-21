@@ -313,6 +313,8 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
             noticeModel.notices.dismiss(session.token)
             relogin.launch(Intent(fragmentActivity, LoginActivity::class.java).apply {
                 putExtra("force_relogin", true)
+                putExtra(LoginActivity.EXTRA_OPEN_PORTAL, UserManager.getInstance().loginMode == "cas" &&
+                    UserManager.getInstance().currentCasCredential() == null)
                 putExtra(LoginActivity.EXTRA_RETURN_TO_CALLER, true)
             })
         }

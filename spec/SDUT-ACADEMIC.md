@@ -2,7 +2,9 @@
 
 ## 登录
 
-学校配置由 `AcademicSchoolProfiles` 提供。教务根地址为 `https://jw.sdut.edu.cn/jwglxt`。统一认证从 `https://jw.sdut.edu.cn/sso/ddlogin` 开始，由学校网页完成身份认证与验证码。主页面导航范围由 `SdutPortal` 限制。回到教务主页后读取教务路径的 Cookie，通过内置新正方组件校验身份，再写入对应账号。独立教务密码和手动 Cookie 登录沿用各自的验证流程。
+学校配置由 `AcademicSchoolProfiles` 提供。教务根地址为 `https://jw.sdut.edu.cn/jwglxt`。统一认证从 `https://jw.sdut.edu.cn/sso/ddlogin` 开始，优先使用统一认证账号密码。按学校登录页参数提交一次，遇到验证码、拦截、登录失败或无法识别响应时转学校 WebView。手动网页登录不保存输入的密码。统一认证返回教务后，在临时会话中经内置新正方组件验证身份，绑定确认后才使用 Android Keystore 加密保存统一认证账号和密码。凭据按教务学号隔离，与独立教务密码分别存储。自动续登复用会话恢复队列，校验学号与会话代次，拦截后暂停自动提交并提示用户通过网页验证。退出保留账号，在账号管理中删除密码会清除两种凭据。
+
+主页面导航范围由 `SdutPortal` 限制。回到教务主页后读取教务路径的 Cookie，通过内置新正方组件校验身份，再写入对应账号。独立教务密码和手动 Cookie 登录沿用各自的验证流程。
 
 ## 查询
 
