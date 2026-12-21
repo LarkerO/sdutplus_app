@@ -1,7 +1,7 @@
-name: Android Unit Tests
-run-name: 单元测试 · ${{ github.ref_name }}@${{ github.sha }}
+name: Android Tests and APK
+run-name: 单元测试与 APK · ${{ github.ref_name }}@${{ github.sha }}
 
-# 这是唯一会在 push / PR 上自动跑的检查：只跑 JVM 单测，不碰签名与发布凭据。
+# 这是唯一会在 push / PR 上自动跑的检查：运行 JVM 单测并导出 Debug 安装包，不使用正式签名与发布凭据。
 on:
   push:
     branches: [main]
@@ -41,6 +41,15 @@ jobs:
           ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-parallel --max-workers=2 --console=plain
       - name: Check service boundaries and bundled Zhengfang adapter
         run: python3 scripts/check_service_boundaries.py --apk app/build/outputs/apk/debug/app-debug.apk
+      - name: Upload installable debug APK
+        id: apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdutplus-debug-${{ github.sha }}
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -54,6 +63,11 @@ jobs:
         if: always()
         env:
           RESULT: ${{ job.status }}
+          APK_URL: ${{ steps.apk.outputs.artifact-url }}
         run: |
           echo "JVM unit tests + debug APK: $RESULT (\`./gradlew :app:testDebugUnitTest :app:assembleDebug\`)" >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$APK_URL" ]; then
+            echo "[下载 Debug APK 压缩包]($APK_URL) · 解压后安装 app-debug.apk，保留 14 天。" >> "$GITHUB_STEP_SUMMARY"
+            echo "仅供测试。不同运行的临时签名可能不同，无法保证覆盖安装。" >> "$GITHUB_STEP_SUMMARY"
+          fi
           echo 'Reports are attached as the `unit-test-reports` artifact.' >> "$GITHUB_STEP_SUMMARY"
