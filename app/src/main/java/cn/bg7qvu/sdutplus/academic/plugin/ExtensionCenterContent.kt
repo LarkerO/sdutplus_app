@@ -101,7 +101,6 @@ import org.json.JSONObject
         InsetGroupedSection(header = "管理") {
             packages.filter { (it.manifest.contributes.optJSONArray("settings")?.length() ?: 0) > 0 }.forEach { pkg -> InsetGroupedRow(title = "${pkg.manifest.name} · 设置", onClick = { settings = pkg }) }
             packages.forEach { pkg -> InsetGroupedRow(title = "${pkg.manifest.name} · 清理本地数据", onClick = { clearData = pkg }) }
-            InsetGroupedRow(title = "插件管理", subtitle = "安装、更新、停用和卸载", icon = Icons.Outlined.Extension, onClick = { context.startActivity(Intent(context, PluginCenterActivity::class.java)) }, showDivider = false)
         }
         Spacer(Modifier.height(LocalAppOverlayBottomInset.current))
     }

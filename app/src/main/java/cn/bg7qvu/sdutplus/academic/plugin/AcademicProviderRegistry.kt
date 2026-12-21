@@ -26,19 +26,13 @@ object AcademicProviderRegistry {
 
     private var app: Context? = null
     private var store: PluginPackageStore? = null
-    const val OFFICIAL_WEBSITE = "https://plugins.hidisiwa.xyz"
-    const val OFFICIAL_CATALOG = "$OFFICIAL_WEBSITE/academic-plugins/catalog.json"
-    const val OFFICIAL_CATALOG_V3 = "$OFFICIAL_WEBSITE/academic-plugins-v3/catalog.json"
-    const val OFFICIAL_CATALOG_V2 = "$OFFICIAL_WEBSITE/academic-plugins-v3/catalog-v2.json"
-    @Volatile private var localEndpoint: String? = null
-    val usingLocalCatalog: Boolean get() = localEndpoint != null
     @Volatile private var installed: Map<String, PluginPackage> = emptyMap()
     @Volatile private var bundled: Map<String, PluginPackage> = emptyMap()
     fun initialize(context: Context) {
-        app = context.applicationContext; localEndpoint = null
+        app = context.applicationContext
         PluginTrace.initialize(context)
         bundled = BundledAcademicProviders.load { context.assets.open(it).use { stream -> stream.readBytes() } }
-        store = PluginPackageStore(context, trustedKeys()); runCatching { reload() }
+        store = PluginPackageStore(context, localKeys()); runCatching { reload() }
     }
     fun packages(): PluginPackageStore = store ?: error("Plugin registry has not been initialized")
     private fun preferences() = app?.getSharedPreferences("plugin-local-catalog", Context.MODE_PRIVATE)
@@ -47,22 +41,6 @@ object AcademicProviderRegistry {
         return runCatching { val key = JSONObject(preferences()?.getString("key", null) ?: return emptyMap())
             mapOf(key.getString("keyId") to PluginPackageVerifier.publicKey(key.getString("spki"))) }.getOrDefault(emptyMap())
     }
-    private fun trustedKeys(): Map<String, java.security.PublicKey> {
-        val key = JSONObject(app!!.assets.open("academic-plugin/official-catalog-key.json").bufferedReader().use { it.readText() })
-        return localKeys() + mapOf(key.getString("keyId") to PluginPackageVerifier.publicKey(key.getString("spki")))
-    }
-    fun configureLocalCatalog(url: String, publicKey: String) {
-        require(cn.bg7qvu.sdutplus.BuildConfig.DEBUG) { "本地目录仅供调试版本使用" }
-        val parsed = java.net.URI(url)
-        require(parsed.scheme == "http" && parsed.host in setOf("127.0.0.1", "localhost", "10.0.2.2") && parsed.userInfo == null) { "本地验收目录必须使用回环地址" }
-        val key = JSONObject(publicKey)
-        PluginPackageVerifier.publicKey(key.getString("spki"))
-        require(key.getString("keyId").isNotBlank())
-        preferences()?.edit()?.remove("url")?.putString("key", publicKey)?.commit()
-        localEndpoint = url
-        store = PluginPackageStore(app!!, trustedKeys()); reload()
-    }
-    fun catalog(): PluginCatalogClient = PluginCatalogClient(localEndpoint ?: OFFICIAL_CATALOG_V2, trustedKeys(), packages(), if (localEndpoint == null) OFFICIAL_CATALOG_V3 else null)
     fun knownPackage(id: String): PluginPackage? = installed[id] ?: bundled[id]
     fun knownPackages(): List<PluginPackage> = (bundled + installed).values.toList()
     fun installedOverride(pkg: PluginPackage) = store?.activeDigest(pkg.manifest.id) != null
@@ -105,7 +83,6 @@ object AcademicProviderRegistry {
         school.academicProvider = fallback
         UserManager.getInstance().updateSchoolConfig(school); choose(school, fallback); reload()
     }
-    fun restoreOfficialCatalog() { localEndpoint = null; preferences()?.edit()?.remove("url")?.apply() }
     fun services(school: SchoolConfig): List<PluginPackage> = installed.values.filter { (it.manifest.isService || it.manifest.isNative) && isEnabled(it.manifest.id, school) && matches(it, school) }
     fun matches(pkg: PluginPackage, school: SchoolConfig): Boolean {
         val manifest = pkg.manifest

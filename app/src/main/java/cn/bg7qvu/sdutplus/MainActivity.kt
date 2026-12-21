@@ -98,12 +98,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
-import cn.bg7qvu.sdutplus.activation.ActivationManager
-import cn.bg7qvu.sdutplus.activation.ActivationScreen
 import cn.bg7qvu.sdutplus.manager.AppearanceSettingsManager
 import cn.bg7qvu.sdutplus.manager.UserManager
 import cn.bg7qvu.sdutplus.ui.screen.OnboardingScreen
-import cn.bg7qvu.sdutplus.ui.screen.SchoolAdaptationCompletionReminder
 import cn.bg7qvu.sdutplus.ui.system.CapsuleNavigationBar
 import cn.bg7qvu.sdutplus.ui.system.DialogHost
 import cn.bg7qvu.sdutplus.ui.system.GlassToastHost
@@ -182,19 +179,7 @@ class MainActivity : FragmentActivity() {
         setContent {
             CourseSelectorTheme {
                 var showOnboarding by remember { mutableStateOf(!hasSeenOnboarding) }
-                // 开源版授权检查不会拒绝设备，先呈现真实内容，再完成兼容检查。
-                var activationState by remember { mutableIntStateOf(2) }
-
-                LaunchedEffect(Unit) {
-                    val activated = ActivationManager.checkActivation(this@MainActivity)
-                    if (!activated) activationState = 1
-                }
-
                 when {
-                    activationState == 1 -> {
-                        ActivationScreen(onActivated = { activationState = 2 })
-                    }
-
                     showOnboarding -> {
                         OnboardingScreen(
                             onFinish = {

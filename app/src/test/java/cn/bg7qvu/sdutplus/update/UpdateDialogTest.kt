@@ -45,7 +45,7 @@ class UpdateDialogTest {
     private fun display(delta: Int, cached: Boolean = false, test: Boolean = false, minSdk: Int = 24) {
         app.getSharedPreferences("app_update_v2", 0).edit().putBoolean("test", test).commit()
         manager = UpdateManager(app, UpdateFixtures.keys,
-            { listOf(server.url("/manifest").toString()) }, { it.startsWith(server.url("/").toString()) })
+            { listOf(server.url("/manifest").toString()) }, { it.startsWith(server.url("/").toString()) }, mirrorHost = UpdateFixtures.HOST)
         val code = manager.getCurrentVersionCode() + delta
         val payload = UpdateFixtures.payload().put("versionCode", code).put("versionName", "1.0.$code")
             .put("channel", if (test) "test" else "stable").put("releaseNotes", notes).put("minSdk", minSdk)

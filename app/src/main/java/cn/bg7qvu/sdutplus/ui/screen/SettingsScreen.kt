@@ -88,7 +88,6 @@ fun SettingsScreen(
     onRefreshCookieClick: () -> Unit = {},
     onLogExport: () -> Unit = {},
     onErrorReport: () -> Unit = {},
-    onSchoolAdaptation: () -> Unit = {},
     onWallpaperSelect: () -> Unit = {},
     wallpaperName: String = "",
     themeName: String = "跟随系统",
@@ -109,7 +108,6 @@ fun SettingsScreen(
     onAcademicSupport: () -> Unit = {},
     onAcademicPlugins: () -> Unit = {},
     onCampusServices: () -> Unit = {},
-    onMapServices: () -> Unit = {},
     onQuickFeedback: () -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
@@ -241,8 +239,6 @@ fun SettingsScreen(
             }
 
             InsetGroupedSection(Modifier.moduleEntrance(3), header = "应用与支持") {
-                SettingsRow(icon = Icons.Outlined.Map, iconTint = MaterialTheme.colorScheme.primary,
-                    title = "地图服务", subtitle = "个人高德 Key、搜索额度与公共服务", onClick = onMapServices)
                 SettingsRow(
                     icon = Icons.Outlined.Home,
                     iconTint = Color(0xFF5E5CE6),
@@ -254,7 +250,7 @@ fun SettingsScreen(
                     icon = Icons.Outlined.ContentPasteSearch,
                     iconTint = Color(0xFF18796B),
                     title = "快捷反馈",
-                    subtitle = "无需 GitHub 账号，可在站内查看回复",
+                    subtitle = "打开沙梨+ 反馈页，请勿公开账号、密码或日志中的个人信息",
                     onClick = onQuickFeedback
                 )
                 SettingsRow(

@@ -2,7 +2,8 @@
 """Fail an official promotion before publishing if the online plugin platform lags."""
 import argparse,hashlib,io,json,pathlib,re,tempfile,zipfile
 from release_distribution import Budget,DeliveryError,ROOT,strict_json
-ORIGIN='https://plugins.hidisiwa.xyz'
+# Set only after the independent platform has been provisioned and verified.
+ORIGIN = ''
 BOOTSTRAP_VERSION=1
 
 def digest(data):return hashlib.sha256(data).hexdigest()
@@ -74,6 +75,8 @@ def check_local(folder, output=None):
     return metadata
 
 def check_online(output=None):
+    if not ORIGIN:
+        raise DeliveryError('No SDUT+ platform configured. Promotion blocked.')
     budget=Budget(120)
     with tempfile.TemporaryDirectory() as tmp:
         def get(path,limit=128*1024):

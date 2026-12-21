@@ -17,21 +17,25 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-REPO = 'znjhahaha/zhengfang-apk'
+REPO = 'LarkerO/sdutplus_app'
 STATIC_LIMIT = 25 * 1024 * 1024
 APK_LIMIT = 512 * 1024 * 1024
 CHUNK_SIZE = 20 * 1024 * 1024
-KEY_ID = 'app-update-2026-01'
-HOSTS = {'stable': 'dl.hidisiwa.xyz', 'test': 'dl-test.hidisiwa.xyz'}
-ALLOWED_HOSTS = set(HOSTS.values()) | {'github.com', 'raw.githubusercontent.com',
-    'release-assets.githubusercontent.com', 'gh-proxy.com', 'ghproxy.net', 'gitee.com', 'raw.giteeusercontent.com'}
+KEY_ID = 'sdutplus-update-01'
+# No distribution destination is configured in this phase.
+HOSTS = {'stable': '', 'test': ''}
+ALLOWED_HOSTS = {'github.com', 'raw.githubusercontent.com', 'release-assets.githubusercontent.com'}
 ABI_FILES = {'arm64-v8a': 'app-arm64-v8a-release.apk', 'armeabi-v7a': 'app-armeabi-v7a-release.apk'}
-# Stable keeps the current and two previous sets (three APKs each). Test keeps
-# two sets plus the single legacy migration APK, so the same bound covers both.
+# Stable keeps the current and two previous sets (three APKs each).
 MAX_DOWNLOAD_INDEX_FILES = 3 * (1 + len(ABI_FILES))
 
 class DeliveryError(RuntimeError):
     pass
+
+def require_delivery_configuration():
+    if not all(HOSTS.values()):
+        raise DeliveryError('SDUT+ distribution is disabled until self-hosted delivery is configured')
+
 
 class Budget:
     def __init__(self, seconds=360, clock=time.monotonic):
@@ -243,7 +247,10 @@ def apk_signer_digests(output):
 def inspect_apk(apk, budget):
     certs = budget.run([android_tool('apksigner'), 'verify', '--print-certs', str(apk)], 'verify-apk-signature', 30).decode()
     actual = apk_signer_digests(certs)
-    official = (ROOT/'distribution/official-apk-signer.sha256').read_text().strip()
+    signer = ROOT/'distribution/official-apk-signer.sha256'
+    if not signer.is_file():
+        raise DeliveryError('SDUT+ APK signing certificate is not configured')
+    official = signer.read_text().strip()
     if actual != {official}:
         raise DeliveryError('APK signer does not match official certificate')
     badging = budget.run([android_tool('aapt'), 'dump', 'badging', str(apk)], 'inspect-apk', 30).decode()
@@ -328,6 +335,7 @@ def gh_api(path, budget, method='GET', data=None, missing=False):
 
 
 def publish_updates(envelope, budget, extra=None):
+    require_delivery_configuration()
     payload = verify_manifest(envelope)
     ref = gh_api(f'repos/{REPO}/git/ref/heads/updates', budget, missing=True)
     parent = ref['object']['sha'] if ref else None
@@ -370,12 +378,11 @@ def apk_candidates(receipt):
     if filename not in ['app-release.apk', *ABI_FILES.values()]:
         raise DeliveryError('Unrecognized release filename')
     original = f'https://github.com/{REPO}/releases/download/v{receipt["versionName"]}/{filename}'
-    return [dict(id='gh-proxy', name='备用线路一', url='https://gh-proxy.com/'+original),
-        dict(id='ghproxy-net', name='备用线路二', url='https://ghproxy.net/'+original), dict(id='github', name='GitHub 原始下载', url=original)]
+    return [dict(id='github', name='GitHub', url=original)]
 
 
 def render_index(payload):
-    title = '教务助手测试包' if payload['channel'] == 'test' else '教务助手下载'
+    title = '沙梨+测试包' if payload['channel'] == 'test' else '沙梨+下载'
     links = ''.join('<p><a href="'+html.escape(m['url'], quote=True)+'">'+html.escape(m['name'])+'</a></p>' for m in payload['mirrors'])
     if payload.get('artifacts'):
         links = '<h2>ARM 通用兼容包</h2>' + links
@@ -386,46 +393,16 @@ def render_index(payload):
         '<link rel="stylesheet" href="/style.css"><title>'+title+'</title><main><h1>'+title+'</h1><p>v'+html.escape(payload['versionName'])+
         ' · '+format(payload['size']/1048576, '.2f')+' MiB</p><pre>'+html.escape(payload['releaseNotes'])+'</pre>'+links+
         '<p>线路已在本次发布时下载校验；实际速度随网络变化。</p><details><summary>SHA-256</summary><code>'+payload['sha256']+'</code></details>'
-        '<p><a href="https://github.com/'+REPO+'/releases">GitHub 发布记录</a> · <a href="https://plugins.hidisiwa.xyz">插件站</a></p></main></html>')
-
-
-def release_announcement(payload):
-    return dict(id='release_v'+payload['versionName'].replace('.', '_')+'_release',
-        title='教务助手 '+payload['versionName']+' 更新', content=payload['releaseNotes'],
-        audience='app', contentType='markdown', showOnce=True, type='info', created_at=payload['publishedAt'])
-
-
-def merged_announcements(payload, budget):
-    from publish_announcement import merge_announcements
-    urls = ['https://raw.githubusercontent.com/'+REPO+'/updates/announcement.json',
-        'https://gitee.com/znj12345/zhengfang/raw/main/announcement.json']
-    histories = []
-    with tempfile.TemporaryDirectory() as d:
-        for url in urls:
-            try:
-                file = Path(d)/'history.json'
-                fetch(url, file, budget, maximum=15)
-                # Validate legacy shapes before combining independent source histories.
-                histories.append(merge_announcements(strict_json(file.read_bytes()), release_announcement(payload)))
-            except (DeliveryError, ValueError):
-                continue
-    if not histories:
-        raise DeliveryError('Announcement history unavailable; refusing to erase it')
-    merged = histories[0]
-    ids = {entry['id'] for entry in merged['announcements']}
-    for history in histories[1:]:
-        for entry in history['announcements']:
-            if entry['id'] not in ids:
-                merged['announcements'].append(entry); ids.add(entry['id'])
-    return merged
+        '<p><a href="https://github.com/'+REPO+'/releases">GitHub 发布记录</a></p></main></html>')
 
 
 def cf_project_exists(channel, budget):
+    require_delivery_configuration()
     account = os.environ.get('CLOUDFLARE_ACCOUNT_ID', '')
     token = os.environ.get('CLOUDFLARE_API_TOKEN', '')
     if not re.fullmatch(r'[a-f0-9]{32}', account) or not token:
         raise DeliveryError('Dedicated Cloudflare deployment credentials are required')
-    name = 'academic-app-download'+('-test' if channel == 'test' else '')
+    name = 'sdutplus-download'+('-test' if channel == 'test' else '')
     url = f'https://api.cloudflare.com/client/v4/accounts/{account}/workers/scripts/{name}/settings'
     with tempfile.TemporaryDirectory() as d:
         response = Path(d)/'response.json'
@@ -440,17 +417,6 @@ def cf_project_exists(channel, budget):
             return True
         codes = ','.join(str(e.get('code')) for e in body.get('errors', []))
         raise DeliveryError('Cannot establish Cloudflare project state (HTTP '+code+'; codes '+codes+')')
-
-
-def migration_pin(channel):
-    """Public signed receipt for the old-client migration APK; never a latest manifest."""
-    if channel != 'test':
-        return None
-    envelope = strict_json((ROOT/'distribution/legacy-migration-test.json').read_bytes())
-    p = verify_manifest(envelope, 'test')
-    if p['versionCode'] != 98 or p['sha256'] != '501d8f8d0b6a8a738c4dc20f9e0cb05633e5d31c64ef8299138d39771e377c36':
-        raise DeliveryError('Unexpected legacy migration pin')
-    return envelope, p
 
 
 def download_index(directory):
@@ -517,14 +483,7 @@ def prepare_static(apk, receipt, channel, directory, budget):
         (directory/'index.html').write_text(render_index(old))
     else:
         (directory/'index.html').write_text('<!doctype html><meta charset="utf-8"><p>下载镜像准备中，请稍后访问。</p>')
-    if exists and channel == 'stable':
-        fetch(host+'/announcement.json', directory/'announcement.json', budget, allow_missing=True, maximum=20)
     previous = sorted(previous, key=lambda e: e[1]['revision'], reverse=True)[:1 if channel == 'test' else 2]
-    # Gitee version.json still advertises test98. Retention of newer tests must
-    # never delete that immutable migration URL or advance the legacy prompt.
-    pin = migration_pin(channel)
-    if pin and pin[1]['sha256'] != receipt['sha256'] and not any(p['sha256'] == pin[1]['sha256'] for _, p in previous):
-        previous.append(pin)
     for envelope, p in previous:
         for _, _, artifact in artifact_receipts(p):
             mirror = cf_mirror(artifact, channel); retained = directory.parent/(artifact['sha256']+'.apk')
@@ -540,11 +499,12 @@ def prepare_static(apk, receipt, channel, directory, budget):
 
 
 def deploy(directory, channel, budget):
+    require_delivery_configuration()
     directory = Path(directory)
     if any(p.stat().st_size > STATIC_LIMIT for p in directory.rglob('*') if p.is_file()):
         raise DeliveryError('Static asset exceeds free 25 MiB limit')
     # Uses the existing free static assets service; no R2, database, or paid binding.
-    config = dict(name='academic-app-download'+('-test' if channel == 'test' else ''), compatibility_date='2026-09-25', workers_dev=False,
+    config = dict(name='sdutplus-download'+('-test' if channel == 'test' else ''), compatibility_date='2026-09-25', workers_dev=False,
         routes=[dict(pattern=HOSTS[channel], custom_domain=True)],
         assets=dict(directory=str(directory.resolve()), not_found_handling='404-page'))
     with tempfile.TemporaryDirectory() as d:
@@ -620,9 +580,10 @@ def verify_with_recovery(action, check, report, budget, settle_delays=()):
         budget.remaining(1)
 
 
-def deploy_release(apk, receipt, channel, notes, output, budget, rounds=1, publish_branch=True, key_file=None, force=False, publish_announcements=True):
+def deploy_release(apk, receipt, channel, notes, output, budget, rounds=1, publish_branch=True, key_file=None, force=False):
+    require_delivery_configuration()
     if receipt.get('artifacts'):
-        return deploy_artifact_set(apk, receipt, channel, notes, output, budget, rounds, publish_branch, key_file, force, publish_announcements)
+        return deploy_artifact_set(apk, receipt, channel, notes, output, budget, rounds, publish_branch, key_file, force)
     if not 1 <= rounds <= 3:
         raise DeliveryError('Invalid verification round count')
     report = dict(channel=channel, apk=receipt['sha256'], stages=[], events=budget.events, result='incomplete')
@@ -672,12 +633,6 @@ def deploy_release(apk, receipt, channel, notes, output, budget, rounds=1, publi
                 raise DeliveryError('Domestic delivery not ready; previous metadata retained')
             payload = payload_for(receipt, channel, notes, mirrors, force=force)
             envelope = sign_manifest(payload, key_file)
-            announcements = None
-            if channel == 'stable' and publish_announcements:
-                try:
-                    announcements = merged_announcements(payload, budget)
-                except DeliveryError as e:
-                    report['stages'].append(dict(target='announcements', status='failed', reason=str(e)))
             if static_ok:
                 latest = directory/(channel+'.json')
                 if latest.exists():
@@ -685,8 +640,6 @@ def deploy_release(apk, receipt, channel, notes, output, budget, rounds=1, publi
                 latest.write_text(json.dumps(envelope, separators=(',', ':')))
                 (directory/'history.json').write_text(json.dumps(dict(releases=[envelope]+[e for e,p in previous])))
                 (directory/'index.html').write_text(render_index(payload))
-                if announcements is not None:
-                    (directory/'announcement.json').write_text(json.dumps(announcements, ensure_ascii=False))
                 def verify_published():
                     # Staging read the previous latest URL, which an edge may still
                     # cache for 60 seconds after deployment. Verify this exact new
@@ -708,7 +661,7 @@ def deploy_release(apk, receipt, channel, notes, output, budget, rounds=1, publi
                     payload = payload_for(receipt, channel, notes, mirrors, force=force)
                     envelope = sign_manifest(payload, key_file)
             if publish_branch:
-                publish_updates(envelope, budget, {'announcement.json': announcements} if announcements is not None else None)
+                publish_updates(envelope, budget)
             report['manifest'] = envelope; report['result'] = 'verified'
             return envelope
     except Exception as e:
@@ -719,7 +672,8 @@ def deploy_release(apk, receipt, channel, notes, output, budget, rounds=1, publi
         Path(output).write_text(json.dumps(report, ensure_ascii=False, indent=2)+'\n')
 
 
-def deploy_artifact_set(apk, receipt, channel, notes, output, budget, rounds=1, publish_branch=True, key_file=None, force=False, publish_announcements=True):
+def deploy_artifact_set(apk, receipt, channel, notes, output, budget, rounds=1, publish_branch=True, key_file=None, force=False):
+    require_delivery_configuration()
     """Stage and fully verify all original APKs before advertising any new signed manifest."""
     report = dict(channel=channel, apk=receipt['sha256'], artifacts=artifact_identities(receipt), stages=[], events=budget.events, result='incomplete')
     try:
@@ -759,12 +713,9 @@ def deploy_artifact_set(apk, receipt, channel, notes, output, budget, rounds=1, 
             latest = directory/(channel+'.json')
             if latest.exists():
                 ensure_forward(verify_manifest(latest.read_bytes(), channel), payload)
-            announcements = merged_announcements(payload, budget) if channel == 'stable' and publish_announcements else None
             latest.write_text(json.dumps(envelope, separators=(',', ':')))
             (directory/'history.json').write_text(json.dumps(dict(releases=[envelope]+[e for e, _ in previous])))
             (directory/'index.html').write_text(render_index(payload), encoding='utf-8')
-            if announcements is not None:
-                (directory/'announcement.json').write_text(json.dumps(announcements, ensure_ascii=False), encoding='utf-8')
             def verify_published():
                 target = Path(tmp)/'manifest.json'
                 fetch('https://'+HOSTS[channel]+'/'+channel+'.json?revision='+str(payload['revision']), target, budget, revalidate=True)
@@ -772,7 +723,7 @@ def deploy_artifact_set(apk, receipt, channel, notes, output, budget, rounds=1, 
                     raise DeliveryError('Published artifact manifest differs; branch not advanced')
             verify_with_recovery(lambda: deploy(directory, channel, budget), verify_published, report, budget, settle_delays=(5, 15, 30))
             if publish_branch:
-                publish_updates(envelope, budget, {'announcement.json':announcements} if announcements is not None else None)
+                publish_updates(envelope, budget)
             report['manifest'] = envelope; report['result'] = 'verified'
             return envelope
     except Exception as error:

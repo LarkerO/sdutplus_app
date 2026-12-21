@@ -16,7 +16,7 @@ import android.widget.RemoteViews
 import androidx.annotation.RequiresApi
 import cn.bg7qvu.sdutplus.R
 import cn.bg7qvu.sdutplus.academic.plugin.NativePluginActivity
-import cn.bg7qvu.sdutplus.academic.plugin.PluginCenterActivity
+import cn.bg7qvu.sdutplus.MainActivity
 import cn.bg7qvu.sdutplus.academic.plugin.PluginJson
 import cn.bg7qvu.sdutplus.academic.plugin.PluginPackage
 import cn.bg7qvu.sdutplus.academic.plugin.PluginWidgetContract
@@ -116,10 +116,10 @@ object PluginWidgetRenderer {
         applyTextScale(view, family, widthDp)
 
         if (pkg == null) {
-            empty(view, "插件已移除或停用", "轻触打开插件中心")
+            empty(view, "插件已移除或停用", "轻触打开沙梨+")
             view.setOnClickPendingIntent(R.id.plugin_widget_surface,
                 PendingIntent.getActivity(context, binding.appWidgetId * 10 + 1,
-                    Intent(context, PluginCenterActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             return view
         }

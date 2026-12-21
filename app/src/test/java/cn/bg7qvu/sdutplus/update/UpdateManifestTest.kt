@@ -10,25 +10,28 @@ import java.security.spec.ECGenParameterSpec
 import java.util.Base64
 
 internal object UpdateFixtures {
+    const val HOST = "updates.example.org"
+    fun verify(text: String, keys: Map<String, java.security.PublicKey>, channel: String) =
+        UpdateManifestVerifier.verify(text, keys, channel, HOST)
     val pair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
     val keys = mapOf("test-key" to pair.public)
     fun payload() = JSONObject().put("channel", "stable").put("revision", 100).put("packageName", "cn.bg7qvu.sdutplus")
         .put("versionCode", 98).put("versionName", "1.0.98").put("minSdk", 24).put("releaseNotes", "更新：国内下载")
         .put("forceUpdate", false).put("size", 6).put("sha256", "a".repeat(64)).put("sourceSha", "b".repeat(40))
         .put("buildId", "36717097766").put("publishedAt", "2026-10-01T00:00:00Z")
-        .put("mirrors", JSONArray().put(JSONObject().put("id", "cf").put("name", "自有镜像").put("url", "https://dl.hidisiwa.xyz/releases/98/a.apk")))
+        .put("mirrors", JSONArray().put(JSONObject().put("id", "cf").put("name", "自有镜像").put("url", "https://updates.example.org/releases/98/a.apk")))
     fun envelope(payload: String = payload().toString()): String {
         val bytes = payload.toByteArray(Charsets.UTF_8)
         val signature = Signature.getInstance("SHA256withECDSA").run { initSign(pair.private); update(bytes); sign() }
         return JSONObject().put("schemaVersion", 2).put("keyId", "test-key")
             .put("payload", Base64.getEncoder().encodeToString(bytes)).put("signature", Base64.getEncoder().encodeToString(signature)).toString()
     }
-    fun manifest(p: JSONObject = payload()) = UpdateManifestVerifier.verify(envelope(p.toString()), keys, p.getString("channel"))
+    fun manifest(p: JSONObject = payload()) = UpdateFixtures.verify(envelope(p.toString()), keys, p.getString("channel"))
     fun splitPayload() = payload().put("artifacts", JSONObject().apply {
         for ((abi, marker) in listOf("arm64-v8a" to "c", "armeabi-v7a" to "d")) put(abi, JSONObject()
             .put("size", if (abi == "arm64-v8a") 4 else 3).put("sha256", marker.repeat(64))
             .put("mirrors", JSONArray().put(JSONObject().put("id", "cf").put("name", abi)
-                .put("url", "https://dl.hidisiwa.xyz/releases/98/$abi.apk"))))
+                .put("url", "https://updates.example.org/releases/98/$abi.apk"))))
     })
 }
 
@@ -36,17 +39,17 @@ class UpdateManifestTest {
     private fun rejected(block: () -> Unit) { try { block(); fail("Expected rejection") } catch (_: UpdateFailure) {} }
     @Test fun verifiesExactUtf8WithoutReserialization() {
         val original = "  " + UpdateFixtures.payload().toString(2) + "\n"
-        val m = UpdateManifestVerifier.verify(UpdateFixtures.envelope(original), UpdateFixtures.keys, "stable")
+        val m = UpdateFixtures.verify(UpdateFixtures.envelope(original), UpdateFixtures.keys, "stable")
         assertEquals("更新：国内下载", m.releaseNotes); assertEquals(98, m.versionCode); assertFalse(m.forceUpdate)
     }
     @Test fun payloadTamperingRejected() {
         val e = JSONObject(UpdateFixtures.envelope()); e.put("payload", Base64.getEncoder().encodeToString(UpdateFixtures.payload().put("versionCode", 999).toString().toByteArray()))
-        rejected { UpdateManifestVerifier.verify(e.toString(), UpdateFixtures.keys, "stable") }
+        rejected { UpdateFixtures.verify(e.toString(), UpdateFixtures.keys, "stable") }
     }
-    @Test fun unknownKeyRejected() { rejected { UpdateManifestVerifier.verify(UpdateFixtures.envelope(), emptyMap(), "stable") } }
-    @Test fun testCannotEnterStableChannel() { rejected { UpdateManifestVerifier.verify(UpdateFixtures.envelope(UpdateFixtures.payload().put("channel", "test").toString()), UpdateFixtures.keys, "stable") } }
+    @Test fun unknownKeyRejected() { rejected { UpdateFixtures.verify(UpdateFixtures.envelope(), emptyMap(), "stable") } }
+    @Test fun testCannotEnterStableChannel() { rejected { UpdateFixtures.verify(UpdateFixtures.envelope(UpdateFixtures.payload().put("channel", "test").toString()), UpdateFixtures.keys, "stable") } }
     @Test fun duplicateSignedFieldRejected() {
-        rejected { UpdateManifestVerifier.verify(UpdateFixtures.envelope(UpdateFixtures.payload().toString().dropLast(1) + ",\"versionCode\":999}"), UpdateFixtures.keys, "stable") }
+        rejected { UpdateFixtures.verify(UpdateFixtures.envelope(UpdateFixtures.payload().toString().dropLast(1) + ",\"versionCode\":999}"), UpdateFixtures.keys, "stable") }
     }
     @Test fun escapedDuplicateFieldRejected() { rejected { UpdateJson.parse("{\"a\":1,\"\\u0061\":2}") } }
     @Test fun duplicateNestedMirrorRejected() { rejected { UpdateJson.parse("{\"mirrors\":[{\"url\":\"a\",\"url\":\"b\"}]}") } }
@@ -64,9 +67,10 @@ class UpdateManifestTest {
         }
     }
     @Test fun destinationBoundaries() {
-        listOf("http://dl.hidisiwa.xyz/a", "https://dl.hidisiwa.xyz.evil.test/a", "https://dl.hidisiwa.xyz:444/a",
-            "https://user:password@dl.hidisiwa.xyz/a", "https://127.0.0.1/a", "file:///a", "https://dl.hidisiwa.xyz/a#x").forEach { assertFalse(it, UpdateManifestVerifier.validUrl(it)) }
-        assertTrue(UpdateManifestVerifier.validUrl("https://gh-proxy.com/https://github.com/znjhahaha/zhengfang-apk/releases/download/v1.0.98/app-release.apk"))
+        listOf("http://updates.example.org/a", "https://updates.example.org.evil.test/a", "https://updates.example.org:444/a",
+            "https://user:password@updates.example.org/a", "https://127.0.0.1/a", "file:///a", "https://updates.example.org/a#x").forEach { assertFalse(it, UpdateManifestVerifier.validUrl(it, UpdateFixtures.HOST)) }
+        assertTrue(UpdateManifestVerifier.validUrl("https://updates.example.org/releases/98/a.apk", UpdateFixtures.HOST))
+        assertFalse(UpdateManifestVerifier.validUrl("https://updates.example.org/releases/98/a.apk"))
     }
     @Test fun mirrorIdentityIsUnique() {
         val p = UpdateFixtures.payload(); p.getJSONArray("mirrors").put(p.getJSONArray("mirrors").getJSONObject(0))
@@ -101,7 +105,7 @@ class UpdateManifestTest {
         val signed = JSONObject(UpdateFixtures.envelope(payload.toString()))
         payload.getJSONObject("artifacts").getJSONObject("arm64-v8a").put("sha256", "f".repeat(64))
         signed.put("payload", Base64.getEncoder().encodeToString(payload.toString().toByteArray()))
-        rejected { UpdateManifestVerifier.verify(signed.toString(), UpdateFixtures.keys, "stable") }
+        rejected { UpdateFixtures.verify(signed.toString(), UpdateFixtures.keys, "stable") }
         for ((key, value) in listOf("size" to 0, "sha256" to "invalid", "mirrors" to JSONArray())) {
             val bad = UpdateFixtures.splitPayload()
             bad.getJSONObject("artifacts").getJSONObject("arm64-v8a").put(key, value)
@@ -119,7 +123,7 @@ class UpdateManifestTest {
         assertNull(UpdateManifestVerifier.choose(listOf(UpdateFixtures.manifest(UpdateFixtures.payload().put("revision", 101))), previous))
         val mirrors = UpdateFixtures.splitPayload().put("revision", 101)
         mirrors.getJSONObject("artifacts").getJSONObject("arm64-v8a").getJSONArray("mirrors").getJSONObject(0)
-            .put("url", "https://dl.hidisiwa.xyz/new/arm64.apk")
+            .put("url", "https://updates.example.org/new/arm64.apk")
         assertNotNull(UpdateManifestVerifier.choose(listOf(UpdateFixtures.manifest(mirrors)), previous))
     }
 }

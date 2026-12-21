@@ -20,7 +20,6 @@ class CourseApplication : Application() {
         }
         if (processName == packageName) {
             mainProcess = true
-            cn.bg7qvu.sdutplus.academic.plugin.PluginMapRequestAuth.initialize(this)
             cn.bg7qvu.sdutplus.diagnostics.AppDiagnostics.install(this)
             cn.bg7qvu.sdutplus.academic.plugin.AcademicProviderRegistry.initialize(this)
             cn.bg7qvu.sdutplus.academic.plugin.PluginPages.initialize(this)

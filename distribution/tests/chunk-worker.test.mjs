@@ -6,7 +6,7 @@ import { createDownloadWorker } from '../chunk-worker.mjs';
 const bytes = Buffer.from('abcdefghijklmnopqrstuvwxyz');
 const sha256 = createHash('sha256').update(bytes).digest('hex');
 const path = `/releases/1.0.112/${sha256}/app-release.apk`;
-const origin = 'https://dl-test.hidisiwa.xyz';
+const origin = 'https://updates.example.org';
 const parts = [bytes.subarray(0, 10), bytes.subarray(10, 20), bytes.subarray(20)].map((data, i) => ({
   path: `/_apk/${sha256}/${String(i).padStart(3, '0')}.bin`, size: data.length, data,
 }));

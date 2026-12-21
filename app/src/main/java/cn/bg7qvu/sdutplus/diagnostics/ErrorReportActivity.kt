@@ -16,7 +16,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import cn.bg7qvu.sdutplus.academic.plugin.PluginFeedback
+import cn.bg7qvu.sdutplus.network.FeedbackPage
 
 /** A plain Android surface remains usable even when the failing path was a glass renderer. */
 class ErrorReportActivity : ComponentActivity() {
@@ -68,7 +68,7 @@ class ErrorReportActivity : ComponentActivity() {
         button("复制日志", ::copy)
         button("复制并反馈") {
             copy()
-            runCatching { PluginFeedback.open(this, errorCode = "APP_RUNTIME_ERROR") }
+            runCatching { FeedbackPage.open(this) }
                 .onFailure { Toast.makeText(this, "无法打开反馈页面，请稍后重试", Toast.LENGTH_SHORT).show() }
         }
         button("返回应用") { finish() }

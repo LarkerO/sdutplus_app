@@ -12,6 +12,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import release_distribution as d
 
 
+def setUpModule():
+    for scope in (patch.dict(d.HOSTS, stable='stable.example.org', test='updates.example.org'),
+                  patch.object(d, 'ALLOWED_HOSTS', d.ALLOWED_HOSTS | {'stable.example.org', 'updates.example.org'})):
+        scope.start()
+        unittest.addModuleCleanup(scope.stop)
+
+
+
 class ApkStorageTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -71,11 +79,10 @@ class ApkStorageTests(unittest.TestCase):
 
         current = release(114)
         history = [release(113), release(112)]
-        legacy = release(98, split=False)
         for _, filename, artifact in d.artifact_receipts(current):
             (self.root/filename).write_bytes(packages[artifact['sha256']])
 
-        for channel, count in [('test', 7), ('stable', 9)]:
+        for channel, count in [('test', 6), ('stable', 9)]:
             def fetch(url, target, _budget, expected=None, **kwargs):
                 if url.endswith('/history.json'):
                     target.write_text(json.dumps(dict(releases=history)))
@@ -88,13 +95,11 @@ class ApkStorageTests(unittest.TestCase):
                 return True
 
             site = self.root/channel
-            pin = (legacy, legacy) if channel == 'test' else None
             with self.subTest(channel=channel), \
                  patch.object(d, 'cf_project_exists', return_value=True), \
                  patch.object(d, 'fetch', side_effect=fetch), \
                  patch.object(d, 'verify_manifest', side_effect=lambda value, *_: value), \
-                 patch.object(d, 'render_index', return_value='<p>Current release</p>'), \
-                 patch.object(d, 'migration_pin', return_value=pin):
+                 patch.object(d, 'render_index', return_value='<p>Current release</p>'):
                 d.prepare_static(self.root/'app-release.apk', current, channel, site, d.Budget())
                 files = json.loads(d.download_index(site).read_text())
                 self.assertEqual(len(files), count)
@@ -154,7 +159,7 @@ class ApkStorageTests(unittest.TestCase):
         d.deploy(self.site, 'test', Mock(run=run))
         self.assertEqual(captured['assets']['binding'], 'ASSETS')
         self.assertEqual(captured['assets']['run_worker_first'], ['/releases/*'])
-        self.assertEqual(captured['name'], 'academic-app-download-test')
+        self.assertEqual(captured['name'], 'sdutplus-download-test')
         self.assertFalse({'r2_buckets', 'd1_databases', 'kv_namespaces', 'services'} & captured.keys())
 
 

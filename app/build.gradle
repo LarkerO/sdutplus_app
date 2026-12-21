@@ -69,8 +69,6 @@ def hasReleaseSigning = releaseKeystoreFile != null &&
     releaseStorePassword != null &&
     releaseKeyAlias != null &&
     releaseKeyPassword != null
-def feedbackSigningSecret = readSecret("FEEDBACK_SIGNING_SECRET") ?: ""
-def mapConfigClientSecret = readSecret("MAP_CONFIG_CLIENT_SECRET") ?: ""
 
 if (releaseKeystoreFile != null && isReleaseTask && !hasReleaseSigning) {
     throw new GradleException("Release signing credentials are missing. Configure RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS, and RELEASE_KEY_PASSWORD via environment variables or local.properties.")
@@ -90,9 +88,6 @@ android {
         if (!isReleaseTask) {
             ndk { abiFilters.addAll(emulatorPreview ? ['x86_64'] : ['arm64-v8a', 'armeabi-v7a']) }
         }
-        buildConfigField "String", "FEEDBACK_SIGNING_SECRET", quoteForBuildConfig(feedbackSigningSecret)
-        buildConfigField "String", "MAP_CONFIG_CLIENT_SECRET", quoteForBuildConfig(mapConfigClientSecret)
-        buildConfigField "String", "AMAP_ANDROID_SDK_KEY", quoteForBuildConfig(isReleaseTask ? "" : (readSecret("AMAP_ANDROID_SDK_KEY") ?: ""))
         buildConfigField "boolean", "UI_PREVIEW", "false"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -203,11 +198,6 @@ dependencies {
     implementation 'androidx.webkit:webkit:1.14.0'
     // Loaded only by the private browser process on API 26+. Android 7 keeps the base App.
     implementation 'org.mozilla.geckoview:geckoview:157.0.20261005135250'
-    // The default 13.x artifact is Vulkan-only; MuMu Android 12 cannot create its surface.
-    implementation 'org.maplibre.gl:android-sdk-opengl:13.6.1'
-    implementation 'com.amap.api:3dmap-location-search:11.3.100_loc11.3.000_sea9.8.1'
-    // AMap's JAR references FastMath but its published POM omits this dependency.
-    implementation 'net.jafama:jafama:2.3.2'
     implementation 'androidx.activity:activity-compose:1.10.1'
     implementation 'androidx.core:core-splashscreen:1.2.0'
     implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.9.1'

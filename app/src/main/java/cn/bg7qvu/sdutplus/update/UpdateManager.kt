@@ -29,7 +29,8 @@ class UpdateManager internal constructor(private val context: Context,
     private val testKeys: Map<String, java.security.PublicKey>? = null,
     private val testSources: ((String) -> List<String>)? = null,
     private val allowedUrl: (String) -> Boolean = UpdateManifestVerifier::validUrl,
-    private val deviceAbis: () -> List<String> = { Build.SUPPORTED_ABIS.toList() }) {
+    private val deviceAbis: () -> List<String> = { Build.SUPPORTED_ABIS.toList() },
+    private val mirrorHost: String = cn.bg7qvu.sdutplus.network.ServiceEndpoints.UPDATE_HOST) {
     enum class Check { IDLE, CHECKING, AVAILABLE, UP_TO_DATE, FAILED, CACHED }
     enum class Phase { IDLE, PREPARING, CONNECTING, DOWNLOADING, SWITCHING, WAITING_NETWORK, PAUSED, VERIFYING, READY, FAILED, CANCELLED }
     data class State(val manifest: UpdateManifest? = null, val check: Check = Check.IDLE,
@@ -73,7 +74,20 @@ class UpdateManager internal constructor(private val context: Context,
     private var taskMirror: String? = null
     private var requestedMirror: String? = null
     private var lastSave = 0L
-    private val restore = scope.launch { restoreTask() }
+    private val configured by lazy {
+        runCatching { sources("stable").isNotEmpty() && keys.isNotEmpty() }.getOrDefault(false)
+    }
+    private val restore = scope.launch {
+        if (configured) restoreTask() else {
+            // An old manifest or paused download must never reactivate a retired origin.
+            taskRecord.delete()
+            partial.delete()
+            completed.delete()
+            cacheFile("stable").delete()
+            cacheFile("test").delete()
+            prefs.edit().clear().apply()
+        }
+    }
     private val channel get() = if (mutable.value.testChannel) "test" else "stable"
 
     fun getCurrentVersionName(): String = packageInfo().versionName.orEmpty()
@@ -84,7 +98,7 @@ class UpdateManager internal constructor(private val context: Context,
 
     private fun cacheFile(channel: String) = AtomicFile(File(directory, "$channel-manifest.json"))
     private fun cached(channel: String): UpdateManifest? = runCatching {
-        UpdateManifestVerifier.verify(cacheFile(channel).readFully().toString(Charsets.UTF_8), keys, channel)
+        UpdateManifestVerifier.verify(cacheFile(channel).readFully().toString(Charsets.UTF_8), keys, channel, mirrorHost)
     }.getOrNull()
     private fun write(file: AtomicFile, text: String) {
         val output = file.startWrite()
@@ -93,11 +107,9 @@ class UpdateManager internal constructor(private val context: Context,
     }
     private fun sources(channel: String): List<String> {
         testSources?.let { return it(channel) }
-        val host = if (channel == "test") "dl-test.hidisiwa.xyz" else "dl.hidisiwa.xyz"
-        val raw = "https://raw.githubusercontent.com/znjhahaha/zhengfang-apk/updates/$channel.json"
-        return listOf("https://$host/$channel.json", raw, "https://gh-proxy.com/$raw",
-            "https://gitee.com/znj12345/zhengfang/raw/main/app-update-$channel.json")
+        return listOfNotNull(cn.bg7qvu.sdutplus.network.ServiceEndpoints.manifest(channel))
     }
+
     private suspend fun fetch(url: String, selectedChannel: String): UpdateManifest {
         var target = url
         repeat(6) {
@@ -122,7 +134,7 @@ class UpdateManager internal constructor(private val context: Context,
                         output.write(buffer, 0, n)
                     }; output.toByteArray()
                 }
-                val result = UpdateManifestVerifier.verify(bytes.toString(Charsets.UTF_8), keys, selectedChannel)
+                val result = UpdateManifestVerifier.verify(bytes.toString(Charsets.UTF_8), keys, selectedChannel, mirrorHost)
                 response.header("ETag")?.let { prefs.edit().putString(key, it).putString("etag-payload:$url", result.envelope).apply() }
                 return result
             }
@@ -134,6 +146,7 @@ class UpdateManager internal constructor(private val context: Context,
     fun checkForUpdate(manual: Boolean = false) {
         scope.launch {
             restore.join()
+            if (!configured) return@launch
             checkMutex.withLock {
                 if (checkJob?.isActive == true) { if (manual) mutable.update { it.copy(showDialog = true) }; return@withLock }
                 val selected = channel; val now = System.currentTimeMillis()
@@ -228,7 +241,7 @@ class UpdateManager internal constructor(private val context: Context,
         downloadJob = scope.launch {
             val manifest = task ?: return@launch
             val deadline = android.os.SystemClock.elapsedRealtime() + 20 * 60 * 1000
-            val order = listOfNotNull(requestedMirror, prefs.getString("successful-mirror", null), "cf", "gh-proxy", "ghproxy-net", "github")
+            val order = listOfNotNull(requestedMirror, prefs.getString("successful-mirror", null))
             val mirrors = manifest.mirrors.sortedBy { order.indexOf(it.id).let { n -> if (n < 0) Int.MAX_VALUE else n } }
             var finalMessage = "下载线路暂时不可用，已保留断点"; var finalCode = "DOWNLOAD_FAILED"
             try {
@@ -326,7 +339,7 @@ class UpdateManager internal constructor(private val context: Context,
     private fun restoreTask() {
         runCatching {
             val json = UpdateJson.parse(taskRecord.readFully().toString(Charsets.UTF_8))
-            val original = UpdateManifestVerifier.verify(json.getString("envelope"), keys, channel)
+            val original = UpdateManifestVerifier.verify(json.getString("envelope"), keys, channel, mirrorHost)
             val abi = json.optString("artifactAbi", "universal").takeUnless { it == "universal" }
             if (abi != null && abi !in deviceAbis()) updateError("APK_ABI", "设备架构与上次下载不一致")
             val manifest = original.forAbi(abi)

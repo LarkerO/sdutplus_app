@@ -60,6 +60,10 @@ def prepare_promotion_notes(tag, directory, root=ROOT):
 
 
 def promote(run_id, directory, budget):
+    from check_plugin_platform import check_online
+    from release_distribution import require_delivery_configuration
+    check_online()
+    require_delivery_configuration()
     receipt = download_test_run(run_id, directory, budget)
     directory = Path(directory); tag = 'v'+receipt['versionName']
     if not re.fullmatch(r'v1\.0\.[0-9]+', tag):

@@ -9,6 +9,14 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import release_distribution as d
+
+
+def setUpModule():
+    for scope in (patch.dict(d.HOSTS, stable='stable.example.org', test='updates.example.org'),
+                  patch.object(d, 'ALLOWED_HOSTS', d.ALLOWED_HOSTS | {'stable.example.org', 'updates.example.org'})):
+        scope.start()
+        unittest.addModuleCleanup(scope.stop)
+
 import repair_delivery as repair
 
 
@@ -54,7 +62,7 @@ class ArmManifestTests(unittest.TestCase):
             else: del changed['artifacts']['armeabi-v7a']
             with self.assertRaises(d.DeliveryError): d.ensure_forward(original, changed)
         refresh = copy.deepcopy(original); refresh['revision'] += 1
-        refresh['artifacts']['arm64-v8a']['mirrors'][0]['url'] = 'https://dl-test.hidisiwa.xyz/refreshed.apk'
+        refresh['artifacts']['arm64-v8a']['mirrors'][0]['url'] = 'https://updates.example.org/refreshed.apk'
         d.ensure_forward(original, refresh)
 
     def test_release_paths_are_fixed_even_if_receipt_contains_a_filename(self):
@@ -111,7 +119,7 @@ class ArmReceiptTests(unittest.TestCase):
 
     def test_static_deployment_stages_every_hash_separately(self):
         with patch.object(d, 'inspect_apk', side_effect=self.inspect): value = self.create()
-        with patch.object(d, 'cf_project_exists', return_value=False), patch.object(d, 'migration_pin', return_value=None):
+        with patch.object(d, 'cf_project_exists', return_value=False):
             site = self.root/'site'; d.prepare_static(self.root/'app-release.apk', value, 'test', site, d.Budget())
         for _, _, artifact in d.artifact_receipts(value):
             staged = site/'releases'/value['versionName']/artifact['sha256']/'app-release.apk'

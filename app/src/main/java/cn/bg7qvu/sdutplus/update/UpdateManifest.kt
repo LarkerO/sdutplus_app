@@ -118,7 +118,7 @@ object UpdateManifestVerifier {
     fun key(encoded: String): PublicKey = KeyFactory.getInstance("EC").generatePublic(
         X509EncodedKeySpec(encoded.decodeBase64()?.toByteArray() ?: error("Invalid public key")))
 
-    fun verify(text: String, keys: Map<String, PublicKey>, channel: String): UpdateManifest {
+    fun verify(text: String, keys: Map<String, PublicKey>, channel: String, mirrorHost: String = cn.bg7qvu.sdutplus.network.ServiceEndpoints.UPDATE_HOST): UpdateManifest {
         try {
             val envelope = UpdateJson.parse(text)
             require(envelope.get("schemaVersion") is Number && envelope.getLong("schemaVersion") == 2L)
@@ -152,7 +152,7 @@ object UpdateManifestVerifier {
               return (0 until mirrors.length()).map { i ->
                 val m = mirrors.getJSONObject(i); val id = m.getString("id"); val label = m.getString("name")
                 require(id.matches(Regex("[a-z0-9-]{1,32}")) && ids.add(id) && label.length in 1..40)
-                val url = m.getString("url"); require(validUrl(url))
+                val url = m.getString("url"); require(validUrl(url, mirrorHost))
                 UpdateMirror(id, label, url)
               }
             }
@@ -176,13 +176,13 @@ object UpdateManifestVerifier {
         catch (_: Exception) { updateError("MANIFEST_INVALID", "更新清单无效或不兼容") }
     }
 
-    fun validUrl(value: String): Boolean {
+    fun validUrl(value: String) = validUrl(value, cn.bg7qvu.sdutplus.network.ServiceEndpoints.UPDATE_HOST)
+
+    internal fun validUrl(value: String, host: String): Boolean {
         if (value.length > 4096) return false
         val url = value.toHttpUrlOrNull() ?: return false
         return url.isHttps && url.username.isEmpty() && url.password.isEmpty() && url.fragment == null &&
-            url.port == 443 && url.host in setOf("dl.hidisiwa.xyz", "dl-test.hidisiwa.xyz", "github.com",
-                "raw.githubusercontent.com", "release-assets.githubusercontent.com", "gh-proxy.com", "ghproxy.net",
-                "gitee.com", "raw.giteeusercontent.com")
+            url.port == 443 && host.isNotEmpty() && url.host == host
     }
 
     fun choose(candidates: List<UpdateManifest>, previous: UpdateManifest?): UpdateManifest? = candidates.filter {

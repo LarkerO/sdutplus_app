@@ -53,7 +53,6 @@
         <service android:name=".academic.plugin.PluginLegacyWebService" android:exported="false" android:process=":plugin_legacy_web" />
         <service android:name=".academic.plugin.PluginForegroundService" android:exported="false" android:foregroundServiceType="dataSync|location" />
         <service android:name=".academic.plugin.NativePluginJobService" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />
-        <service android:name=".academic.plugin.PluginUpdateJobService" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />
 
         <provider
             android:name=".manager.AppearanceThemeProvider"
@@ -93,7 +92,6 @@
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ui.system.GlassBrowserPreviewActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".academic.plugin.widget.PluginWidgetConfigActivity" android:exported="true" android:configChanges="uiMode" android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".academic.plugin.PluginMapSettingsActivity" android:exported="false" android:configChanges="uiMode" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".academic.plugin.ServicePluginActivity" android:exported="false" android:configChanges="uiMode" />
         <service android:name=".update.UpdateDownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
         <activity android:name=".update.UpdateDownloadActivity" android:exported="false" />

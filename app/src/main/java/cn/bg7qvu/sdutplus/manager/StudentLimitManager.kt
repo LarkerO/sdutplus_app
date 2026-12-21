@@ -158,9 +158,7 @@ object StudentLimitManager {
         studentName: String,
         studentId: String
     ): BindingCheck {
-        val result = evaluateBinding(getBoundStudents(context), schoolId, studentName, studentId)
-        return if (cn.bg7qvu.sdutplus.activation.ActivationManager.getMaxStudents(context) <= 0)
-            result.copy(allowed = schoolId.isNotBlank() && normalizeIdentity(studentName, studentId).isNotBlank()) else result
+        return evaluateBinding(getBoundStudents(context), schoolId, studentName, studentId)
     }
 
     internal fun evaluateBinding(

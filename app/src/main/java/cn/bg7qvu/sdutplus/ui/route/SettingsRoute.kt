@@ -42,10 +42,8 @@ import cn.bg7qvu.sdutplus.academic.plugin.PluginPages
 import cn.bg7qvu.sdutplus.manager.UserManager
 import cn.bg7qvu.sdutplus.network.CourseApiClient
 import cn.bg7qvu.sdutplus.ui.screen.SettingsScreen
-import cn.bg7qvu.sdutplus.ui.screen.SchoolAdaptationFlow
 import cn.bg7qvu.sdutplus.update.UpdateManager
 import cn.bg7qvu.sdutplus.update.UpdateDialog
-import cn.bg7qvu.sdutplus.activation.ActivationManager
 import cn.bg7qvu.sdutplus.manager.StudentLimitManager
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
@@ -92,7 +90,6 @@ fun SettingsRoute(
     val context = LocalContext.current
     
     var studentName by remember { mutableStateOf("") }
-    var deviceId by remember { mutableStateOf("") }
     var schoolName by remember { mutableStateOf("") }
     
     // UI States
@@ -106,7 +103,6 @@ fun SettingsRoute(
     var showAccountManagerDialog by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var pendingPasswordDelete by remember { mutableStateOf<UserManager.AccountRecord?>(null) }
     var pendingAccountDelete by remember { mutableStateOf<UserManager.AccountRecord?>(null) }
-    var showSchoolAdaptation by remember { mutableStateOf(false) }
     var showWallpaperDialog by remember { mutableStateOf(false) }
     var showThemeDialog by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var showStartupPageDialog by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -154,10 +150,9 @@ fun SettingsRoute(
         val school = userManager.currentSchool
 
         studentName = name ?: "同学"
-        deviceId = ActivationManager.getSavedDeviceId(context)
         schoolName = school?.name ?: "未选择"
 
-        val maxStudents = ActivationManager.getMaxStudents(context)
+        val maxStudents = StudentLimitManager.MAX_STUDENTS
         val usedNames = StudentLimitManager.getUsedStudentNames(context)
         val usedCount = StudentLimitManager.getUsedCount(context)
         isSuper = maxStudents <= 0
@@ -267,15 +262,9 @@ fun SettingsRoute(
         }
     }
     
-    if (showSchoolAdaptation) {
-        cn.bg7qvu.sdutplus.ui.system.GlassSubpage(onDismiss = { showSchoolAdaptation = false }) { close ->
-            SchoolAdaptationFlow(onNavigateBack = close)
-        }
-    }
-
     SettingsScreen(
         studentName = studentName,
-        studentId = deviceId,
+        studentId = "",
         schoolName = schoolName,
         currentVersion = currentVersion,
         onSchoolSelect = {
@@ -304,9 +293,6 @@ fun SettingsRoute(
             if (report != null) cn.bg7qvu.sdutplus.diagnostics.AppDiagnostics.showReport(context, report)
             else android.widget.Toast.makeText(context, "暂未记录错误", android.widget.Toast.LENGTH_SHORT).show()
         },
-        onSchoolAdaptation = {
-            showSchoolAdaptation = true
-        },
         onWallpaperSelect = { showWallpaperDialog = true },
         wallpaperName = currentWallpaperName,
         themeName = AppearanceSettingsManager.themeMode.label,
@@ -325,8 +311,7 @@ fun SettingsRoute(
         isRefreshingCookie = isRefreshingCookie,
         academicSystemName = cn.bg7qvu.sdutplus.academic.AcademicCapabilities.name(UserManager.getInstance().currentSchool?.academicSystem),
         onAcademicSupport = { showAcademicSupport = true },
-        onMapServices = { context.startActivity(Intent(context, cn.bg7qvu.sdutplus.academic.plugin.PluginMapSettingsActivity::class.java)) },
-        onQuickFeedback = { cn.bg7qvu.sdutplus.academic.plugin.PluginFeedback.open(context) }
+        onQuickFeedback = { cn.bg7qvu.sdutplus.network.FeedbackPage.open(context) }
     )
     if (showAcademicSupport) cn.bg7qvu.sdutplus.ui.screen.AcademicSupportDialog(
         UserManager.getInstance().currentSchool?.academicSystem, onDismiss = { showAcademicSupport = false })
@@ -490,8 +475,8 @@ fun SettingsRoute(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "作者：znjhahaha\n" +
-                            "GitHub 仓库：https://github.com/znjhahaha/zhengfang-apk",
+                    text = "沙梨+ · LarkerO\n基于 znjhahaha 的教务助手开发，感谢理工通提供适配参考。\n" +
+                            "GitHub 仓库：https://github.com/LarkerO/sdutplus_app",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     lineHeight = 20.sp
@@ -511,7 +496,6 @@ fun SettingsRoute(
     
     if (showQuotaDialog) {
         QuotaStatusDialog(
-            deviceId = deviceId,
             isSuper = isSuper,
             usedCount = quotaUsedCount,
             maxCount = quotaMaxCount,
@@ -639,7 +623,6 @@ fun SettingsRoute(
 
 @Composable
 private fun QuotaStatusDialog(
-    deviceId: String,
     isSuper: Boolean,
     usedCount: Int,
     maxCount: Int,
@@ -724,10 +707,6 @@ private fun QuotaStatusDialog(
             }
 
             SystemDivider(alpha = 0.5f)
-
-            Text("设备 ID：${deviceId.ifBlank { "未获取" }}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             Column(
                 modifier = Modifier.fillMaxWidth(),

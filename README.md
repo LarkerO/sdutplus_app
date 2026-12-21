@@ -15,6 +15,6 @@
 .\gradlew.bat :app:testDebugUnitTest --tests cn.bg7qvu.sdutplus.academic.SdutStudyTest
 ```
 
-[近期迁移与验收计划](docs/SDUT-MIGRATION.md) · [发布协同要求](spec/PLUGIN-PLATFORM-RELEASE.md) · [English](README.en.md)
+[更新与反馈接入](spec/APP-UPDATES.md) · [近期迁移与验收计划](docs/SDUT-MIGRATION.md) · [发布协同要求](spec/PLUGIN-PLATFORM-RELEASE.md) · [English](README.en.md)
 
 本项目基于 [教务助手](https://github.com/znjhahaha/zhengfang-apk)，沿用 [GPL v3](LICENSE)。山理工教务流程参考本地理工通 web-150。历史发布记录与部分测试保留上游背景，不能用来判断沙梨+ 的功能范围。

@@ -28,10 +28,26 @@ class UpdateManagerTest {
     }
     @After fun cleanup() { manager?.close() }
     private fun create(server: MockWebServer, abis: List<String> = listOf("arm64-v8a", "armeabi-v7a")): UpdateManager = UpdateManager(app, UpdateFixtures.keys,
-        { listOf(server.url("/manifest").toString()) }, { it.startsWith(server.url("/").toString()) }, { abis }).also { manager = it }
+        { listOf(server.url("/manifest").toString()) }, { it.startsWith(server.url("/").toString()) }, { abis }, UpdateFixtures.HOST).also { manager = it }
     private fun awaitCheck(manager: UpdateManager) = runBlocking {
         withTimeout(8000) { manager.state.first { it.check !in setOf(UpdateManager.Check.IDLE, UpdateManager.Check.CHECKING) } }
     }
+    @Test fun disabledServiceDiscardsSavedTasksWithoutContactingAMirror() = runBlocking {
+        val dir = File(app.filesDir, "app-updates").apply { mkdirs() }
+        val old = listOf("task.json", "download.part", "verified.apk", "stable-manifest.json", "test-manifest.json")
+        old.forEach { File(dir, it).writeText("retired") }
+        val prefs = app.getSharedPreferences("app_update_v2", 0)
+        prefs.edit().putString("successful-mirror", "old").commit()
+        val m = UpdateManager(app).also { manager = it }
+        m.checkForUpdate(true)
+        withTimeout(8000) {
+            while (prefs.contains("successful-mirror")) kotlinx.coroutines.delay(20)
+        }
+        assertTrue(old.none { File(dir, it).exists() })
+        assertEquals(UpdateManager.Check.IDLE, m.state.value.check)
+        assertFalse(m.state.value.showDialog)
+    }
+
     @Test fun invalidJsonIsFailureNotUpToDate() { MockWebServer().use { server ->
         server.enqueue(MockResponse().setBody("<html>error</html>")); val m = create(server); m.checkForUpdate(true)
         assertEquals(UpdateManager.Check.FAILED, awaitCheck(m).check)
@@ -117,7 +133,7 @@ class UpdateManagerTest {
         val m = create(server, listOf("armeabi-v7a")); m.checkForUpdate(true)
         val result = awaitCheck(m)
         assertEquals("armeabi-v7a", result.manifest!!.selectedAbi); assertEquals(3L, result.manifest!!.size)
-        val cached = UpdateManifestVerifier.verify(File(app.filesDir, "app-updates/stable-manifest.json").readText(), UpdateFixtures.keys, "stable")
+        val cached = UpdateFixtures.verify(File(app.filesDir, "app-updates/stable-manifest.json").readText(), UpdateFixtures.keys, "stable")
         assertNull(cached.selectedAbi); assertEquals(6L, cached.size)
     } }
     @Test fun savedArm32DownloadDoesNotChangeToArm64OnResume() { MockWebServer().use { server ->

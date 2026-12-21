@@ -136,17 +136,7 @@ class LoginActivity : ComponentActivity() {
         loginContextRevision = savedInstanceState?.getInt("login_context_revision") ?: 0
         if (savedInstanceState?.getBoolean("login_inflight") == true) errorMessage = "窗口已重建，上次登录已中断，请重试；不会自动重复提交。"
         
-            // 🔄 每次启动 App 都同步云端激活配置（获取最新的 max_students）
         lifecycleScope.launch {
-            if (!BuildConfig.UI_PREVIEW) try {
-                withContext(Dispatchers.IO) {
-                    cn.bg7qvu.sdutplus.activation.ActivationManager.checkActivation(this@LoginActivity)
-                }
-                Log.d(TAG, "已同步云端配置")
-            } catch (e: Exception) {
-                Log.w(TAG, "启动同步失败: ${e.message}")
-            }
-            
             // 🔧 关键修复：如果是为了“重新登录”而跳转过来的，不要执行自动登录检查
             val forceRelogin = intent.getBooleanExtra("force_relogin", false)
             if (forceRelogin) {
@@ -298,19 +288,8 @@ class LoginActivity : ComponentActivity() {
         pendingPasswordLogin = false
 
         val attempt = ++academicValidationGeneration
-        // 🔄 先同步云端激活配置（获取最新的 max_students）
         lifecycleScope.launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    cn.bg7qvu.sdutplus.activation.ActivationManager.checkActivation(this@LoginActivity)
-                }
-                Log.d(TAG, "激活配置已同步，max_students=${cn.bg7qvu.sdutplus.activation.ActivationManager.getMaxStudents(this@LoginActivity)}")
-            } catch (e: Exception) {
-                Log.w(TAG, "激活配置同步失败: ${e.message}")
-            }
-            
             if (attempt != academicValidationGeneration || selectedLoginSchool?.id != currentSchool.id || isFinishing || isDestroyed) return@launch
-            // 同步完成后继续登录流程
             pendingPasswordLogin = false
             performLoginValidation(currentSchool, cookieStr)
         }
@@ -413,7 +392,7 @@ class LoginActivity : ComponentActivity() {
                         bindingStudentName = studentNameParsed
                         bindingStudentId = studentIdParsed
                         
-                        val maxStudents = cn.bg7qvu.sdutplus.activation.ActivationManager.getMaxStudents(this@LoginActivity)
+                        val maxStudents = cn.bg7qvu.sdutplus.manager.StudentLimitManager.MAX_STUDENTS
                         val bindingCheck = cn.bg7qvu.sdutplus.manager.StudentLimitManager.checkCanUseStudent(
                             context = this@LoginActivity,
                             schoolId = currentSchool.id,
@@ -472,7 +451,7 @@ class LoginActivity : ComponentActivity() {
                 proceedToMain(userManager, studentNameParsed, cookieStr)
             } else {
                 bindingStudentName = studentNameParsed; bindingStudentId = studentIdParsed
-                bindingMaxStudents = cn.bg7qvu.sdutplus.activation.ActivationManager.getMaxStudents(this)
+                bindingMaxStudents = cn.bg7qvu.sdutplus.manager.StudentLimitManager.MAX_STUDENTS
                 bindingUsedNames = bindingCheck.usedNames; bindingUsedCount = bindingCheck.usedCount
                 pendingCookie = cookieStr; showBindingDialog = true
             }
@@ -577,11 +556,6 @@ class LoginActivity : ComponentActivity() {
                     pendingPasswordLogin = true
                     // 复用现有验证流程
                     lifecycleScope.launch {
-                        try {
-                            withContext(Dispatchers.IO) {
-                                cn.bg7qvu.sdutplus.activation.ActivationManager.checkActivation(this@LoginActivity)
-                            }
-                        } catch (_: Exception) {}
                         if (activePasswordLoginGateway === gateway && !isFinishing && !isDestroyed) performLoginValidation(school, cookie)
                     }
                 }
@@ -665,11 +639,6 @@ class LoginActivity : ComponentActivity() {
                     }
                     pendingPasswordLogin = true
                     lifecycleScope.launch {
-                        try {
-                            withContext(Dispatchers.IO) {
-                                cn.bg7qvu.sdutplus.activation.ActivationManager.checkActivation(this@LoginActivity)
-                            }
-                        } catch (_: Exception) {}
                         if (activePasswordLoginGateway === gateway && !isFinishing && !isDestroyed) performLoginValidation(school, cookie)
                     }
                 }

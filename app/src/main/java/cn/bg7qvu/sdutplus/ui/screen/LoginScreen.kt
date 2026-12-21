@@ -84,7 +84,6 @@ fun LoginScreen(
     onSchoolAdded: () -> Unit = {},
     onServiceCenter: () -> Unit = {},
     onManageBindings: () -> Unit = {},
-    onSchoolAdaptation: () -> Unit = {},
     onBack: (() -> Unit)? = null,
     isLoading: Boolean = false,
     errorMessage: String? = null,

@@ -81,7 +81,7 @@ class SettingsFragment : Fragment() {
         val ctx = context ?: activity?.applicationContext ?: view?.context
         if (ctx != null) {
             try {
-                val maxStudents = cn.bg7qvu.sdutplus.activation.ActivationManager.getMaxStudents(ctx)
+                val maxStudents = cn.bg7qvu.sdutplus.manager.StudentLimitManager.MAX_STUDENTS
                 isSuper = maxStudents <= 0
                 if (isSuper) {
                     quotaInfo = "无限制"
@@ -109,7 +109,7 @@ class SettingsFragment : Fragment() {
             return
         }
         
-        val maxStudents = cn.bg7qvu.sdutplus.activation.ActivationManager.getMaxStudents(ctx)
+        val maxStudents = cn.bg7qvu.sdutplus.manager.StudentLimitManager.MAX_STUDENTS
         val usedNames = cn.bg7qvu.sdutplus.manager.StudentLimitManager.getUsedStudentNames(ctx)
         val usedCount = cn.bg7qvu.sdutplus.manager.StudentLimitManager.getUsedCount(ctx)
         val isSuperUser = maxStudents <= 0
@@ -132,7 +132,7 @@ class SettingsFragment : Fragment() {
                 append("ℹ️ 暂未绑定任何账号\n")
             }
             append("━━━━━━━━━━━━━━━\n\n")
-            append("💡 说明：激活名额一旦绑定无法自行解绑。如需更换请联系管理员。")
+            append("💡 说明：可在设置中管理本机绑定的账号。")
         }
 
         AlertDialog.Builder(ctx)
@@ -197,7 +197,7 @@ class SettingsFragment : Fragment() {
                 "• AndroidLiquidGlass 动效库\n\n" +
                 "关于作者\n" +
                 "• 作者：znjhahaha\n" +
-                "• GitHub 仓库：https://github.com/znjhahaha/zhengfang-apk\n\n" +
+                "• GitHub 仓库：https://github.com/LarkerO/sdutplus_app\n\n" +
                 "本软件为开源免费项目，仅供个人学习与技术交流使用，严禁用于任何商业目的与倒卖。"
             )
             .setPositiveButton("我知道了", null)

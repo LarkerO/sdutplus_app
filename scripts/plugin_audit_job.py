@@ -4,9 +4,11 @@ No submitted sources, reports or raw tool output are uploaded as Actions artifac
 """
 import hashlib,json,os,pathlib,re,subprocess,sys,tempfile,zipfile,io
 from check_plugin_platform import check_archive,BOOTSTRAP_VERSION
-ORIGIN='https://plugins.hidisiwa.xyz'
+from check_plugin_platform import ORIGIN
 
 def http(path,body=None,nonce=None):
+    if not ORIGIN:
+        raise RuntimeError('No SDUT+ audit service configured')
     token=os.environ.get('AUDIT_QUEUE_TOKEN','')
     if not re.fullmatch(r'[a-f0-9]{64}',token):raise RuntimeError('QUEUE_IDENTITY_MISSING')
     config=['silent','show-error','fail-with-body','connect-timeout = 10','max-time = 30','max-filesize = 12582912','url = '+json.dumps(ORIGIN+path),'header = '+json.dumps('Authorization: Bearer '+token)]

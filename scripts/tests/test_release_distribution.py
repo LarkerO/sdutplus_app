@@ -12,6 +12,14 @@ from unittest.mock import patch, Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import release_distribution as d
+
+
+def setUpModule():
+    for scope in (patch.dict(d.HOSTS, stable='stable.example.org', test='updates.example.org'),
+                  patch.object(d, 'ALLOWED_HOSTS', d.ALLOWED_HOSTS | {'stable.example.org', 'updates.example.org'})):
+        scope.start()
+        unittest.addModuleCleanup(scope.stop)
+
 from promote_release import verify_run, prepare_promotion_notes
 
 
@@ -19,7 +27,7 @@ def payload(channel='test'):
     return dict(channel=channel, revision=100, versionCode=98, versionName='1.0.98', minSdk=24,
         packageName='cn.bg7qvu.sdutplus', size=3, sha256='a'*64, sourceSha='b'*40, buildId='123',
         releaseNotes='更新内容', forceUpdate=False, publishedAt='2026-10-01T00:00:00Z',
-        mirrors=[dict(id='cf', name='自有镜像', url='https://dl-test.hidisiwa.xyz/a.apk')])
+        mirrors=[dict(id='cf', name='自有镜像', url='https://updates.example.org/a.apk')])
 
 
 class ManifestTests(unittest.TestCase):
@@ -174,7 +182,7 @@ class DeliveryTests(unittest.TestCase):
     def test_metadata_revalidation_keeps_https_and_transfer_limits(self):
         with tempfile.TemporaryDirectory() as root:
             budget=Mock();budget.remaining.return_value=10;budget.run.return_value=b'200'
-            d.fetch('https://dl-test.hidisiwa.xyz/test.json?revision=100',Path(root)/'json',budget,revalidate=True)
+            d.fetch('https://updates.example.org/test.json?revision=100',Path(root)/'json',budget,revalidate=True)
             command=budget.run.call_args.args[0]
             self.assertIn('Cache-Control: no-cache',command)
             self.assertIn('--max-filesize',command);self.assertIn('=https',command)
@@ -205,49 +213,12 @@ class DeliveryTests(unittest.TestCase):
                 if url.endswith('/history.json'): return False
                 if url.endswith('/test.json'): Path(target).write_text(json.dumps(old)); return True
                 Path(target).write_bytes(b'old'); return True
-            with patch.object(d,'migration_pin',return_value=None), patch.object(d,'cf_project_exists',return_value=True), patch.object(d,'verify_manifest',side_effect=lambda e,c:e), patch.object(d,'fetch',side_effect=fetch):
+            with patch.object(d,'cf_project_exists',return_value=True), patch.object(d,'verify_manifest',side_effect=lambda e,c:e), patch.object(d,'fetch',side_effect=fetch):
                 previous=d.prepare_static(apk,new,'test',root/'site',d.Budget())
             self.assertEqual(len(previous),1)
             self.assertTrue((root/'site/releases/1.0.97'/old['sha256']/'app-release.apk').exists())
             self.assertTrue((root/'site/releases/1.0.98'/new['sha256']/'app-release.apk').exists())
             self.assertEqual(json.loads((root/'site/test.json').read_text())['versionCode'],97)
-    def test_legacy_pin_is_the_signed_original_test98(self):
-        # The signed upstream pin must never be accepted as an SDUT Plus APK.
-        with self.assertRaisesRegex(d.DeliveryError, 'Wrong APK package'):
-            d.migration_pin('test')
-        envelope = d.strict_json((d.ROOT / 'distribution/legacy-migration-test.json').read_bytes())
-        p = d.strict_json(base64.b64decode(envelope['payload'], validate=True))
-        self.assertEqual(p['versionCode'], 98)
-        self.assertEqual(p['sha256'], '501d8f8d0b6a8a738c4dc20f9e0cb05633e5d31c64ef8299138d39771e377c36')
-        self.assertIsNone(d.migration_pin('stable'))
-
-    def test_new_tests_preserve_legacy98_even_after_it_leaves_recent_history(self):
-        with tempfile.TemporaryDirectory() as root:
-            root=Path(root); apk=root/'new.apk'; apk.write_bytes(b'new')
-            new=dict(payload(),versionCode=102,versionName='1.0.102',revision=102,sha256=hashlib.sha256(b'new').hexdigest())
-            current=dict(new,versionCode=101,versionName='1.0.101',revision=101,sha256=hashlib.sha256(b'101').hexdigest())
-            older=dict(new,versionCode=100,versionName='1.0.100',revision=100,sha256=hashlib.sha256(b'100').hexdigest())
-            pin=dict(new,versionCode=98,versionName='1.0.98',revision=98,sha256=hashlib.sha256(b'098').hexdigest())
-            def fetch(url,target,budget,expected=None,**kwargs):
-                if url.endswith('/history.json'): Path(target).write_text(json.dumps(dict(releases=[older])))
-                elif url.endswith('/test.json'): Path(target).write_text(json.dumps(current))
-                else: Path(target).write_bytes(f'{expected["versionCode"]:03d}'.encode())
-                return True
-            with patch.object(d,'migration_pin',return_value=(pin,pin)), patch.object(d,'cf_project_exists',return_value=True), patch.object(d,'verify_manifest',side_effect=lambda e,c:e), patch.object(d,'fetch',side_effect=fetch):
-                previous=d.prepare_static(apk,new,'test',root/'site',d.Budget())
-            self.assertEqual([p['versionCode'] for _,p in previous],[101,98])
-            self.assertTrue((root/'site/releases/1.0.98'/pin['sha256']/'app-release.apk').exists())
-            self.assertFalse((root/'site/releases/1.0.100').exists())
-            self.assertEqual(json.loads((root/'site/test.json').read_text())['versionCode'],101)
-
-    def test_missing_legacy_apk_aborts_staging_instead_of_deleting_its_public_url(self):
-        with tempfile.TemporaryDirectory() as root:
-            root=Path(root); apk=root/'new.apk'; apk.write_bytes(b'new')
-            new=dict(payload(),versionCode=100,versionName='1.0.100')
-            pin=dict(payload(),sha256='d'*64)
-            with patch.object(d,'migration_pin',return_value=(pin,pin)), patch.object(d,'cf_project_exists',return_value=False), patch.object(d,'fetch',side_effect=d.DeliveryError('missing legacy APK')):
-                with self.assertRaisesRegex(d.DeliveryError,'missing legacy APK'):
-                    d.prepare_static(apk,new,'test',root/'site',d.Budget())
     def test_retention_downloads_only_previous_two_stable_versions(self):
         with tempfile.TemporaryDirectory() as root:
             root=Path(root); apk=root/'new.apk'; apk.write_bytes(b'new')
@@ -256,7 +227,6 @@ class DeliveryTests(unittest.TestCase):
             def fetch(url,target,budget,expected=None,**kwargs):
                 if url.endswith('/history.json'): Path(target).write_text(json.dumps(dict(releases=old)))
                 elif url.endswith('/stable.json'): Path(target).write_text(json.dumps(old[0]))
-                elif url.endswith('/announcement.json'): Path(target).write_text('{"announcements":[]}')
                 else: Path(target).write_bytes(f'{expected["versionCode"]:03d}'.encode())
                 return True
             with patch.object(d,'cf_project_exists',return_value=True), patch.object(d,'verify_manifest',side_effect=lambda e,c:e), patch.object(d,'fetch',side_effect=fetch):

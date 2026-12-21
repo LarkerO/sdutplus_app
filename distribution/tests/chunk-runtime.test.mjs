@@ -36,7 +36,7 @@ test('Cloudflare runtime streams a file above 25 MiB with real asset ranges', { 
       compatibilityDate: '2026-09-25',
       assets: { directory, binding: 'ASSETS', run_worker_first: ['/releases/*'], routerConfig: { has_user_worker: true } },
     }));
-    const url = `https://dl-test.hidisiwa.xyz${path}`;
+    const url = `https://updates.example.org${path}`;
     const full = await runtime.dispatchFetch(url);
     assert.equal(full.status, 200, full.status === 200 ? undefined : await full.text());
     assert.equal(full.headers.get('Content-Length'), String(data.length));
@@ -58,10 +58,10 @@ test('Cloudflare runtime streams a file above 25 MiB with real asset ranges', { 
     assert.equal(head.status, 200);
     assert.equal(head.headers.get('Content-Length'), String(data.length));
     assert.equal(head.headers.get('ETag'), `"${sha256}"`);
-    const old = await runtime.dispatchFetch('https://dl-test.hidisiwa.xyz/releases/old/app-release.apk');
+    const old = await runtime.dispatchFetch('https://updates.example.org/releases/old/app-release.apk');
     assert.equal(old.status, 200);
     assert.equal(await old.text(), 'old');
-    assert.equal((await runtime.dispatchFetch('https://dl-test.hidisiwa.xyz/releases/missing.apk')).status, 404);
+    assert.equal((await runtime.dispatchFetch('https://updates.example.org/releases/missing.apk')).status, 404);
   } finally {
     await runtime?.dispose();
     if (!resolve(root).startsWith(resolve(tmpdir()) + sep)) throw new Error('Unexpected test directory');

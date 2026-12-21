@@ -15,7 +15,7 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.SecretKey
 
-/** Downloads upstream originals only. No upstream source is shipped inside the App or plugin. */
+/** Only test fixtures supply script bytes. The application has no script downloader. */
 internal class PluginUserscriptStore(app: Context, val policy: PluginUserscriptPolicy, namespace: String,
     private val downloadOverride: ((String) -> String)? = null,
     private val syntaxOverride: (suspend (String) -> Unit)? = null,
@@ -25,7 +25,6 @@ internal class PluginUserscriptStore(app: Context, val policy: PluginUserscriptP
     private val record = AtomicFile(File(root, "subscription.json"))
     private val vault = NativePluginVault(app, namespace, keyProvider = keyProvider, guard = ::requireActive)
     private val mutex = locks.getOrPut(root.absolutePath) { Mutex() }
-    private val downloader = PluginUserscriptDownloader(policy, ::requireActive)
     private fun requireActive() { if (!active()) throw PluginException(PluginErrorCode.STALE_CONTEXT, "脚本账号或插件已改变") }
     fun metadata(): JSONObject = synchronized(lock) { requireActive(); if (record.baseFile.isFile) JSONObject(String(record.readFully())) else JSONObject().put("subscribed", false) }
     private fun save(value: JSONObject) = synchronized(lock) {
@@ -99,7 +98,7 @@ internal class PluginUserscriptStore(app: Context, val policy: PluginUserscriptP
             try {
                 val baseline = current.optJSONObject("current")
                 val updateUrl = baseline?.optString("updateUrl")?.takeIf { it.isNotBlank() } ?: policy.declaration.getString("updateUrl")
-                val remote = UserscriptMetadata.parse(download(updateUrl, retryRolledBack))
+                val remote = UserscriptMetadata.parse(download(updateUrl))
                 if (remote.version == current.optString("skippedVersion")) {
                     save(current.put("message", "已保留回退版本；手动检查更新可重试被回退的版本")); return@withContext publicStatus()
                 }
@@ -107,7 +106,7 @@ internal class PluginUserscriptStore(app: Context, val policy: PluginUserscriptP
                     save(current.put("message", "已是订阅的最新版本")); return@withContext publicStatus()
                 }
                 val downloadUrl = remote.one("downloadURL").ifBlank { baseline?.optString("downloadUrl") ?: policy.declaration.getString("downloadUrl") }
-                val source = download(downloadUrl, retryRolledBack)
+                val source = download(downloadUrl)
                 val parsed = UserscriptMetadata.validate(source, policy)
                 if (parsed.version != remote.version) throw PluginException(PluginErrorCode.VALIDATION_FAILED, "更新元信息与脚本版本不一致")
                 if (syntaxOverride != null) syntaxOverride.invoke(source) else {
@@ -170,10 +169,10 @@ internal class PluginUserscriptStore(app: Context, val policy: PluginUserscriptP
             save(status.put("message", "已回退脚本和设置，下次任务生效")); publicStatus()
         }
     }
-    private fun download(value: String, revalidate: Boolean): String {
+    private fun download(value: String): String {
         val url = policy.source(value)
         downloadOverride?.let { requireActive(); return it(url.toString()) }
-        return downloader.download(url.toString(), revalidate)
+        throw PluginException(PluginErrorCode.VALIDATION_FAILED, "沙梨+ 不支持下载用户脚本")
     }
     companion object {
         /** Account removal shares the write lock, so a finishing download cannot recreate its cache. */
