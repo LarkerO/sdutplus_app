@@ -10,6 +10,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import cn.bg7qvu.sdutplus.manager.SessionToken
 import cn.bg7qvu.sdutplus.manager.UserManager
 import cn.bg7qvu.sdutplus.study.*
 import cn.bg7qvu.sdutplus.ui.system.*
@@ -57,21 +58,22 @@ internal fun LearningEntry(tasksOnly: Boolean = false) {
             }
         }
         if (tasksOnly) {
-            if (data.isNotEmpty()) LearningHub(account, data, now, busy, null, save)
+            if (data.isNotEmpty()) LearningHub(session.token, data, now, busy, null, save)
         } else {
             InsetGroupedRow("课程与平台", subtitle = "管理学习平台、课程与提醒",
                 icon = Icons.AutoMirrored.Outlined.Assignment, enabled = !busy, showDivider = false,
                 onClick = { open = true })
             if (open) GlassSubpage(onDismiss = { open = false }) { close ->
-                LearningHub(account, data, now, busy, close, save)
+                LearningHub(session.token, data, now, busy, close, save)
             }
         }
     }
 }
 
 @Composable
-private fun LearningHub(account: String, data: Map<LearningSite, LearningData>, now: Long,
+private fun LearningHub(token: SessionToken, data: Map<LearningSite, LearningData>, now: Long,
     busy: Boolean, close: (() -> Unit)?, save: (LearningSite, ((LearningData) -> LearningData)?) -> Unit) {
+    val account = token.accountStorageKey
     var tab by remember { mutableIntStateOf(if (close == null) 0 else 1) }
     var filter by rememberSaveable(account) { mutableIntStateOf(0) }
     val context = LocalContext.current
@@ -93,11 +95,25 @@ private fun LearningHub(account: String, data: Map<LearningSite, LearningData>, 
     var expired by remember { mutableStateOf(setOf<LearningSite>()) }
     val sites = LearningSite.entries
     val revision by LearningStore.revision.collectAsState()
-    val selected = if (filter == 0) sites else listOf(sites[filter - 1])
+    val energyRevision by EnergyStore.revision.collectAsState()
+    val energy = remember(energyRevision, account) { EnergyStore.read(context, account) }
+    val showEnergy = tab == 0 && filter == 1
+    val alerts = if (tab == 0 && filter == 0) energy.alerts else emptyList()
+    if (tab == 0 && energy.automatic) LaunchedEffect(token) {
+        while (true) {
+            EnergyStore.refresh(context, token, false)
+            delay(3600000L)
+        }
+    }
+    val selected = when {
+        filter == 0 -> sites
+        showEnergy -> emptyList()
+        else -> listOf(sites[filter - if (tab == 0) 2 else 1])
+    }
     val tasks = selected.flatMap { site -> data.getValue(site).visible().map { site to it } }
         .sortedBy { it.second.due ?: Long.MAX_VALUE }
-    val count = tasks.count { it.second.status(now) == WorkState.OPEN }
-    GlassPageScaffold(if (close == null) "待办" else "课程与平台", subtitle = if (close == null) "待完成 $count 项" else null, onBack = close) { padding ->
+    val count = alerts.size + tasks.count { it.second.status(now) == WorkState.OPEN }
+    GlassPageScaffold(if (close == null) "待办" else "课程与平台", subtitle = if (showEnergy) "已添加 ${energy.meters.size} 间宿舍" else if (close == null) "待完成 $count 项" else null, onBack = close) { padding ->
         LazyColumn(Modifier.fillMaxSize().wrapContentWidth().widthIn(max = 680.dp),
             contentPadding = PaddingValues(start = PagePadding, end = PagePadding,
                 top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 32.dp),
@@ -113,9 +129,13 @@ private fun LearningHub(account: String, data: Map<LearningSite, LearningData>, 
                 } }
             }
             if (tab != 2) item {
-                SystemSegmentedControl(listOf("全部") + sites.map { it.label }, filter, { filter = it })
+                val labels = sites.map { it.label }
+                if (tab == 0) SystemCompactSegmentedControl(listOf("全部", "能源") + labels, filter, { filter = it })
+                else SystemSegmentedControl(listOf("全部") + labels, filter, { filter = it })
             }
-            if (tab == 2) {
+            if (showEnergy) {
+                item { EnergyPanel(token, energy) }
+            } else if (tab == 2) {
                 item { LearningPreferences(account, data, now) }
                 item { SystemCard { Text("学习通和智慧树使用网页登录，课程伴侣使用独立账号登录。平台数据按当前教务账号保存，切换平台身份前请先解绑。", style = MaterialTheme.typography.bodyMedium) } }
                 for (site in sites) item {
@@ -156,6 +176,15 @@ private fun LearningHub(account: String, data: Map<LearningSite, LearningData>, 
                     }
                 }
             } else {
+                if (alerts.isNotEmpty()) item {
+                    InsetGroupedSection(header = "低电量（${alerts.size}）") {
+                        alerts.forEachIndexed { index, meter ->
+                            InsetGroupedRow("${meter.title} · 剩余 ${meter.kwh} 度", subtitle = meter.summary(),
+                                titleColor = MaterialTheme.colorScheme.error, showDivider = index != alerts.lastIndex,
+                                onClick = { filter = 1 })
+                        }
+                    }
+                }
                 for (state in listOf(WorkState.OPEN, WorkState.UNKNOWN, WorkState.DONE, WorkState.CLOSED)) {
                     if (!history && state in listOf(WorkState.DONE, WorkState.CLOSED)) continue
                     val matching = tasks.filter { it.second.status(now) == state }
@@ -174,7 +203,7 @@ private fun LearningHub(account: String, data: Map<LearningSite, LearningData>, 
                     }
                 }
             }
-            if (tab == 0 && tasks.none { history || it.statusForHub(now) } ||
+            if (tab == 0 && !showEnergy && alerts.isEmpty() && tasks.none { history || it.statusForHub(now) } ||
                 tab == 1 && selected.all { data.getValue(it).rows.isEmpty() }) item {
                 InsetGroupedSection { InsetGroupedRow("暂无可显示的记录", subtitle = "前往设置 → 课程与平台 → 平台登录或更新数据",
                     showDivider = false, onClick = if (close == null) null else ({ tab = 2 })) }

@@ -45,6 +45,14 @@ class LearningHubTest {
         }
         compose.waitUntil(10000) { compose.onAllNodesWithText("待完成 2 项").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("课程").assertDoesNotExist()
+        compose.onNodeWithText("按课程分组").assertDoesNotExist()
+        compose.onNodeWithText("显示已完成和已截止").assertDoesNotExist()
+        compose.onNode(hasText("能源") and hasClickAction()).performClick()
+        compose.onNodeWithText("添加宿舍").assertExists()
+        compose.onNodeWithText("监控低电量").assertExists()
+        compose.onNodeWithText("缴费记录").assertExists()
+        compose.onNodeWithText("学习通样例").assertDoesNotExist()
+        compose.onNode(hasText("全部") and hasClickAction()).performClick()
         compose.onNodeWithText("学习通样例").assertExists()
         compose.onNodeWithText("智慧树样例").assertExists()
         compose.onNode(hasText("学习通") and hasClickAction()).performClick()
@@ -53,16 +61,19 @@ class LearningHubTest {
         compose.waitUntil(10000) { compose.onAllNodes(hasText("课程与平台") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("课程与平台").performScrollTo().performClick()
         compose.onNodeWithText("待办").assertDoesNotExist()
+        compose.onNodeWithText("按课程分组").assertExists()
+        compose.onNodeWithText("显示已完成和已截止").assertExists()
         compose.onNode(hasText("学习通") and hasClickAction()).performClick()
-        compose.onNodeWithText("隐藏这门课的待办").performClick()
+        compose.onNodeWithText("隐藏这门课的待办").performScrollTo().performClick()
         compose.waitUntil(10000) { compose.onAllNodesWithText("恢复待办").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("恢复待办").performClick()
+        compose.onNodeWithText("恢复待办").performScrollTo().performClick()
         compose.waitUntil(10000) { compose.onAllNodesWithText("隐藏这门课的待办").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
         compose.onNodeWithText("平台").performClick()
         compose.onNodeWithText("作业截止提醒").assertExists()
-        compose.onNodeWithText("仅 2 小时").performClick()
+        compose.onNodeWithText("仅 2 小时").performScrollTo().performClick()
         compose.runOnIdle { assertTrue(LearningDeadlines.mode(app,account) == DeadlineMode.SHORT) }
-        compose.onNodeWithText("关闭").performClick()
+        compose.onNodeWithText("关闭").performScrollTo().performClick()
         compose.runOnIdle { assertTrue(LearningDeadlines.mode(app,account) == DeadlineMode.OFF) }
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("登录与同步"))
         compose.onAllNodesWithText("登录与同步").onFirst().assertExists()
