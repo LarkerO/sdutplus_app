@@ -148,14 +148,17 @@ fun Modifier.liquidChip(
             backdrop = backdrop,
             shape = { shape },
             effects = {
+                val progress = optics.opticalProgress
+                val needsOptics = progress > 0.001f || appearance.refractionFloor > 0.001f || !hasLensLook
+                if (!needsOptics) return@drawBackdrop
                 vibrancy()
-                val material = appearance.material(accessibility, optics.opticalProgress)
+                val material = appearance.material(accessibility, progress)
                 val params = resolvePhysicalLens(
                     scope = this,
                     material = material,
                     minCornerRadiusPx = lensCornerRadiusPx(shape, size.width, size.height, chipDensity),
                     minDimensionPx = size.minDimension,
-                    interactionProgress = optics.opticalProgress,
+                    interactionProgress = progress,
                     motionIntensity = optics.motionIntensity(
                         material.optics.velocityForFullEffect
                     ),

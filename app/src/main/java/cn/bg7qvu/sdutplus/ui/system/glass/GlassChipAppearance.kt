@@ -12,7 +12,9 @@ import cn.bg7qvu.sdutplus.ui.system.GlassRecipe
 data class GlassChipAppearance(
     val refractionHeightDp: Float? = null,
     val refractionAmountDp: Float? = null,
-    val refractionFloor: Float = 0.62f,
+    // 常规小芯片静止态不常驻 AGSL 折射着色器，仅在按压/拖动交互时激活；
+    // 需要静止折射的重点按钮（如 PrimaryAction）显式传非零 floor。
+    val refractionFloor: Float = 0f,
     val lightSurfaceAlpha: Float = GlassRecipe.ChipSurfaceAlphaLight,
     val darkSurfaceAlpha: Float = 0.84f,
     val lightPressedSurfaceScale: Float = GlassRecipe.ChipPressedSurfaceScale,
