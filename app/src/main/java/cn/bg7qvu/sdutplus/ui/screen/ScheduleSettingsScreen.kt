@@ -327,6 +327,22 @@ fun ScheduleSettingsScreen(
                                 },
                                 onClick = { showWeekStartPicker = true }
                             )
+                            val today = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Shanghai"))
+                            val year = today.get(java.util.Calendar.YEAR) -
+                                if (today.get(java.util.Calendar.MONTH) < java.util.Calendar.AUGUST) 1 else 0
+                            for (start in listOf(year, year - 1)) {
+                                InsetGroupedRow(
+                                    icon = Icons.Filled.DateRange,
+                                    iconTint = Color(0xFF0A84FF),
+                                    title = "$start–${start + 1} 学年校历",
+                                    subtitle = "在浏览器中查看学校官方校历",
+                                    onClick = {
+                                        val uri = android.net.Uri.parse("https://ehall.sdut.edu.cn/new/js/xiaoli/$start.png?fs=9999")
+                                        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri)) }
+                                            .onFailure { cn.bg7qvu.sdutplus.ui.system.GlassToaster.show("无法打开浏览器") }
+                                    }
+                                )
+                            }
                             InsetGroupedRow(
                                 icon = Icons.Filled.DateRange,
                                 iconTint = Color(0xFF0A84FF),

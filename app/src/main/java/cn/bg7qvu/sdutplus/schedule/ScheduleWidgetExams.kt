@@ -12,20 +12,23 @@ import java.util.Calendar
 import java.util.TimeZone
 
 internal object ScheduleWidgetExams {
-    fun read(context: Context, snapshot: ScheduleSnapshot): List<ExamRecord> {
+    fun read(context: Context, snapshot: ScheduleSnapshot): List<ExamRecord> =
+        read(context, snapshot.account, snapshot.school, snapshot.term)
+
+    fun read(context: Context, account: String, schoolId: String, term: String): List<ExamRecord> {
         val user = UserManager.getInstance()
-        val school = user.currentSchool?.takeIf { it.id == snapshot.school } ?: return emptyList()
-        if (snapshot.account != activeScheduleAccount(user)) return emptyList()
+        val school = user.currentSchool?.takeIf { it.id == schoolId } ?: return emptyList()
+        if (account != activeScheduleAccount(user)) return emptyList()
         val scope = if (AcademicGatewayFactory.supports(school)) {
             val grades = AcademicProviderRegistry.operationProvider(school, "study.grades")
             val format = grades?.manifest?.json?.optJSONObject("studyOptions")?.optString("gradeTermFormat").orEmpty()
-            AcademicDataScope.forStudy(snapshot.account, school, format)
-        } else AcademicDataScope.forSchool(snapshot.account, school, "legacy", "academic-year-semester")
+            AcademicDataScope.forStudy(account, school, format)
+        } else AcademicDataScope.forSchool(account, school, "legacy", "academic-year-semester")
         val store = AcademicSnapshotStore.from(context, user.sessionState)
         val automatic = runCatching {
-            store.read(scope, "exams", snapshot.term)?.data?.let(ExamRecords::fromJson)
+            store.read(scope, "exams", term)?.data?.let(ExamRecords::fromJson)
         }.getOrNull().orEmpty()
-        return ExamRecords.merge(automatic, store.manual(scope, snapshot.term))
+        return ExamRecords.merge(automatic, store.manual(scope, term))
     }
 
     private val date = Regex("""(?<!\d)(\d{4})[-年/.](\d{1,2})[-月/.](\d{1,2})日?(?!\d)""")

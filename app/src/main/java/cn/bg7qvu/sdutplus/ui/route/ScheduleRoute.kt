@@ -463,7 +463,11 @@ fun ScheduleRoute(isActive: Boolean = true) {
         loadIssue != null || (hasInitializedRoute && !isLoading))
     cn.bg7qvu.sdutplus.ui.system.ReportPageContent(courses.isNotEmpty())
     Box(Modifier.fillMaxSize()) {
-    CompositionLocalProvider(cn.bg7qvu.sdutplus.ui.screen.LocalScheduleFocus provides focusRegistry) {
+    val examRows = cn.bg7qvu.sdutplus.ui.screen.rememberScheduleExams(
+        routeAccountKey, resolvedTermId, displayedTimeBase?.firstWeekDate,
+        isActive && session.token.accountStorageKey == routeAccountKey)
+    CompositionLocalProvider(cn.bg7qvu.sdutplus.ui.screen.LocalScheduleExams provides examRows,
+        cn.bg7qvu.sdutplus.ui.screen.LocalScheduleFocus provides focusRegistry) {
     ScheduleScreen(
         currentWeek = currentWeek,
         courses = courses,

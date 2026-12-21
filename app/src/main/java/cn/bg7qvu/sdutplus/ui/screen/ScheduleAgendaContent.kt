@@ -61,6 +61,7 @@ internal fun ScheduleDayList(
     Column(Modifier.fillMaxSize().testTag("schedule-day-list").verticalScroll(scrollState, overscrollEffect = null)
         .padding(start = 16.dp, end = 16.dp, top = topInset + 12.dp, bottom = LocalAppOverlayBottomInset.current + 24.dp),
         verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)) {
+        ScheduleExamCards(week, day)
         when {
             ScheduleDates.firstWeekDate(firstWeekDate) == null ->
                 ScheduleNotice("设置开学日期后显示当天课程", "设置开学日期", onCalendar)
