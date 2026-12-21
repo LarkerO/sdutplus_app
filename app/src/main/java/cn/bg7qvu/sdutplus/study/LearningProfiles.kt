@@ -15,23 +15,28 @@ internal object LearningProfiles {
     fun existing(context: Context, account: String, site: LearningSite): String? =
         prefs(context).getString(key(account, site), null)
 
+    fun get(context: Context, account: String, site: LearningSite) = get(context, key(account, site))
+
+    fun energy(context: Context, account: String) = get(context, AcademicDataScope.accountPrefix(account) + "energy")
+
     @Synchronized
-    fun get(context: Context, account: String, site: LearningSite): String {
+    private fun get(context: Context, id: String): String {
         val storage = prefs(context)
-        val id = key(account, site)
         return storage.getString(id, null) ?: ("learning-" + UUID.randomUUID()).also {
             storage.edit().putString(id, it).apply()
         }
     }
 
     @JvmStatic fun clear(context: Context, account: String) {
+        retire(context, AcademicDataScope.accountPrefix(account) + "energy")
         LearningSite.entries.forEach { retire(context, account, it) }
     }
 
+    fun retire(context: Context, account: String, site: LearningSite) = retire(context, key(account, site))
+
     @Synchronized
-    fun retire(context: Context, account: String, site: LearningSite) {
+    private fun retire(context: Context, id: String) {
         val storage = prefs(context)
-        val id = key(account, site)
         val name = storage.getString(id, null) ?: return
         storage.edit().remove(id).putBoolean("old:$name", true).apply()
         val app = context.applicationContext

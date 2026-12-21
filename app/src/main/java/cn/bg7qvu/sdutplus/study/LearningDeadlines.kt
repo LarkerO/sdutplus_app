@@ -106,6 +106,7 @@ internal object LearningDeadlines {
             }
             val school = user.currentSchool
             if (account == null || school == null) {
+                EnergyJob.schedule(c, false)
                 LearningSyncJob.schedule(c, false)
                 return@withLock
             }
@@ -119,6 +120,7 @@ internal object LearningDeadlines {
             synchronized(user.sessionState) {
                 if (!user.sessionState.isCurrent(token) || selected != mode(c, account) ||
                     revision != LearningStore.revision.value) return@synchronized
+                EnergyJob.schedule(c, EnergyStore.read(c, account).automatic)
                 LearningSyncJob.schedule(c, automatic(c, account) && data.any { (site, source) ->
                     source.synced > 0 && LearningProfiles.existing(c, account, site) != null
                 })

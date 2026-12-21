@@ -166,6 +166,8 @@
             android:name=".academic.plugin.widget.PluginWidgetPullService"
             android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="false" />
+        <service android:name=".study.EnergyJob" android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
         <service android:name=".study.LearningSyncJob" android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="false" />
         <receiver android:name=".study.LearningDeadlineReceiver" android:exported="false">
