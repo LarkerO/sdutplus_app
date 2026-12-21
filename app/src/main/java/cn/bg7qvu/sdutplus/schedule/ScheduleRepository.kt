@@ -19,10 +19,11 @@ class ScheduleRepository(private val context: Context,
         val term = termId?.let(AcademicStudyParser::term) ?: cache.currentTerm(account, school)
         val json = cache.read(account, school, term)
         val network = json?.let(ScheduleJson::parse).orEmpty().map { it.course }
-        val records = mergeCustom(network, settings.getCustomCourses(account))
+        val records = LabSchedule.merge(mergeCustom(network, settings.getCustomCourses(account)),
+            LabSchedule.read(context, account, term.id))
         val base = timeBase(account, term.id, cache.currentTerm(account, school).id)
         return ScheduleSnapshot(account, school, term.id, records, base,
-            cachePrefs.getLong("schedule_${account}_${school}_${term.id}_time", 0), json != null)
+            cachePrefs.getLong("schedule_${account}_${school}_${term.id}_time", 0), json != null || records.any { it.id.startsWith("lab:") })
     }
 
     fun timeBase(account: String, term: String, currentTerm: String): ScheduleTimeBase {

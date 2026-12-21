@@ -276,6 +276,8 @@ fun ScheduleRoute(isActive: Boolean = true) {
         }
     }
 
+    fun withLabs(term: String, records: List<cn.bg7qvu.sdutplus.schedule.ScheduleCourseRecord>) =
+        LabSchedule.merge(records, LabSchedule.read(context, routeAccountKey, term))
     // Paint local data first. Network work lives in the Activity ViewModel across tab transitions.
     val loadSchedule = remember(isNextSemester, session.token) {
         fun(manual: Boolean) {
@@ -298,7 +300,7 @@ fun ScheduleRoute(isActive: Boolean = true) {
                 courses = reloadCustomCourses(requireNotNull(parseSchedule(cached.json)))
                 resolvedTermId = cached.term.id
                 hasLocalSchedule = true
-                reminderScheduler.updateSnapshot(account, cached.term.id, courses.map { it.record() })
+                reminderScheduler.updateSnapshot(account, cached.term.id, withLabs(cached.term.id, courses.map { it.record() }))
             }
             val retained = hasLocalSchedule || courses.isNotEmpty()
             isLoading = !retained
@@ -329,7 +331,7 @@ fun ScheduleRoute(isActive: Boolean = true) {
                             // Widgets and reminders receive fresh data even if the user already left this tab.
                             val merged = ScheduleRepository.mergeCustom(requireNotNull(ScheduleJson.parse(fresh.json)).map { it.course },
                                 settingsManager.getCustomCourses(account))
-                            reminderScheduler.updateSnapshot(account, fresh.term.id, merged)
+                            reminderScheduler.updateSnapshot(account, fresh.term.id, withLabs(fresh.term.id, merged))
                             fresh
                         } catch (e: cn.bg7qvu.sdutplus.academic.AcademicException) {
                             if (e.status == cn.bg7qvu.sdutplus.academic.AcademicStatus.SESSION_EXPIRED)
@@ -459,9 +461,42 @@ fun ScheduleRoute(isActive: Boolean = true) {
     }
     var showWidgetPicker by rememberSaveable { mutableStateOf(false) }
     if (showWidgetPicker) cn.bg7qvu.sdutplus.ui.screen.ScheduleWidgetPicker { showWidgetPicker = false }
-    cn.bg7qvu.sdutplus.ui.system.ReportInitialPageReady(courses.isNotEmpty() || hasLocalSchedule ||
+    var labVersion by remember { mutableStateOf(0) }
+    var showLab by remember(session.token, resolvedTermId) { mutableStateOf(false) }
+    val labs = remember(routeAccountKey, resolvedTermId, labVersion, session.token) {
+        LabSchedule.read(context, routeAccountKey, resolvedTermId)
+    }
+    val displayCourses = remember(courses, labs) {
+        val originals = courses.associateBy { it.id }
+        LabSchedule.merge(courses.map { it.record() }, labs).map { c ->
+            originals[c.id]?.copy(weeks = c.weeks, details = c.details, teacher = c.teacher, location = c.location) ?:
+                ScheduleCourseUi(c.name, c.teacher, c.location, c.day, c.startPeriod, c.endPeriod, c.weeks,
+                    courseColors[ScheduleIdentity.colorIndex(c.id, courseColors.size)], id = c.id, details = c.details)
+        }
+    }
+    if (showLab && isActive) {
+        val term = resolvedTermId
+        val token = session.token
+        cn.bg7qvu.sdutplus.ui.screen.LabPortal(term, { showLab = false }) { rows ->
+            val school = UserManager.getInstance().currentSchool ?: return@LabPortal
+            val owner = cn.bg7qvu.sdutplus.study.AcademicDataScope.forSchool(routeAccountKey, school)
+            scope.launch {
+                val saved = withContext(Dispatchers.IO) {
+                    cn.bg7qvu.sdutplus.study.AcademicSnapshotStore.from(context, sessions).save(owner,
+                        LabSchedule.KIND, term, JSONObject().put("courses", ReminderJson.courses(rows)), token)
+                }
+                if (saved && sessions.isCurrent(token) && term == resolvedTermId) {
+                    labVersion++
+                    reminderScheduler.updateSnapshot(routeAccountKey, term, LabSchedule.merge(courses.map { it.record() }, rows))
+                    cn.bg7qvu.sdutplus.schedule.ScheduleWidgetUpdater.update(context)
+                    GlassToaster.show("已同步 ${rows.size} 次实验")
+                } else GlassToaster.show("账号或学期已变化，未更新当前课表")
+            }
+        }
+    }
+    cn.bg7qvu.sdutplus.ui.system.ReportInitialPageReady(displayCourses.isNotEmpty() || hasLocalSchedule ||
         loadIssue != null || (hasInitializedRoute && !isLoading))
-    cn.bg7qvu.sdutplus.ui.system.ReportPageContent(courses.isNotEmpty())
+    cn.bg7qvu.sdutplus.ui.system.ReportPageContent(displayCourses.isNotEmpty())
     Box(Modifier.fillMaxSize()) {
     val examRows = cn.bg7qvu.sdutplus.ui.screen.rememberScheduleExams(
         routeAccountKey, resolvedTermId, displayedTimeBase?.firstWeekDate,
@@ -470,12 +505,12 @@ fun ScheduleRoute(isActive: Boolean = true) {
         cn.bg7qvu.sdutplus.ui.screen.LocalScheduleFocus provides focusRegistry) {
     ScheduleScreen(
         currentWeek = currentWeek,
-        courses = courses,
+        courses = displayCourses,
         adjustments = displayedTimeBase.adjustments,
         isLoading = isLoading,
         backgroundRefreshing = backgroundRefreshing,
         loadIssue = loadIssue,
-        hasCachedSchedule = hasLocalSchedule || courses.isNotEmpty(),
+        hasCachedSchedule = hasLocalSchedule || displayCourses.isNotEmpty(),
         onDismissIssue = { loadIssue = null },
         onRetry = { loadSchedule(true) },
         periodTimes = periodTimes,
@@ -506,7 +541,7 @@ fun ScheduleRoute(isActive: Boolean = true) {
         onWidgetClick = { showWidgetPicker = true },
         onSettingsClick = { settingsTermOverride = null; showSettingsDialog = true },
         onExportClick = {
-            if (courses.isEmpty()) {
+            if (displayCourses.isEmpty()) {
                 GlassToaster.show("课表为空，无法导出")
             } else {
                 try {
@@ -518,7 +553,7 @@ fun ScheduleRoute(isActive: Boolean = true) {
                     } else {
                     ICalExporter.exportAndShare(
                         context = context,
-                        courses = courses,
+                        courses = displayCourses,
                         semesterStartDate = semesterStart,
                         totalWeeks = ScheduleMaxWeeks,
                         periodTimes = periodTimes.associate { it.period to (it.startTime to it.endTime) },
@@ -570,12 +605,12 @@ fun ScheduleRoute(isActive: Boolean = true) {
                 reminderAccountLabel = UserManager.getInstance().username.ifBlank { "当前登录账号" },
                 reminderTerm = settingsTerm,
                 reminderSummary = reminderScheduler.semesterSummary(routeAccountKey, settingsTerm,
-                    if (settingsTerm == resolvedTermId) courses.map { it.record() } else emptyList()),
+                    if (settingsTerm == resolvedTermId) displayCourses.map { it.record() } else emptyList()),
                 canChangeReminders = !isLoading && settingsTerm.isNotBlank() &&
-                    settingsTerm == resolvedTermId && courses.isNotEmpty() && session.token.accountStorageKey == routeAccountKey,
+                    settingsTerm == resolvedTermId && displayCourses.isNotEmpty() && session.token.accountStorageKey == routeAccountKey,
                 onSemesterReminders = { enabled ->
                     if (!isLoading && settingsTerm == resolvedTermId && session.token.accountStorageKey == routeAccountKey &&
-                        reminderScheduler.setSemesterEnabled(routeAccountKey, settingsTerm, courses.map { it.record() }, enabled)) {
+                        reminderScheduler.setSemesterEnabled(routeAccountKey, settingsTerm, displayCourses.map { it.record() }, enabled)) {
                         GlassToaster.show(if (enabled) "已保存本学期提醒，请查看生效状态" else "已关闭本学期全部提醒")
                     }
                 },
@@ -636,6 +671,8 @@ fun ScheduleRoute(isActive: Boolean = true) {
                 customCourses = customCourses,
                 onAddCustomCourse = { editingId = java.util.UUID.randomUUID().toString() },
                 onEditCustomCourse = { editingId = it },
+                labCount = labs.size,
+                onLabSchedule = if (settingsTerm == resolvedTermId && resolvedTermId.isNotBlank()) ({ showLab = true }) else null,
                 onSyncSchedule = {
                     close()
                     loadSchedule(true)
@@ -651,7 +688,7 @@ fun ScheduleRoute(isActive: Boolean = true) {
     
     val notificationCourse = notificationCourseJson?.let { runCatching { ReminderJson.reminder(JSONObject(it)) }.getOrNull() }
     val detailTerm = notificationCourse?.key?.term ?: resolvedTermId
-    val detailBaseCourse = courses.firstOrNull { it.id == detailId && detailTerm == resolvedTermId }
+    val detailBaseCourse = displayCourses.firstOrNull { it.id == detailId && detailTerm == resolvedTermId }
     val notificationBaseUi = notificationCourse?.course?.let {
         ScheduleCourseUi(it.name, it.teacher, it.location, it.day, it.startPeriod, it.endPeriod, it.weeks,
             courseColors[ScheduleIdentity.colorIndex(it.id, courseColors.size)], it.custom, if (it.custom) it.id.removePrefix("custom:") else "", id = it.id, details = it.details)
@@ -662,9 +699,9 @@ fun ScheduleRoute(isActive: Boolean = true) {
         location = occurrence.course.location, occurrenceDate = ScheduleTimeBase.dateFromMillis(occurrence.startsAt), originalOccurrenceDate = occurrence.originalDate)
     } ?: notificationBaseUi
     val selectedDetail = (detailBaseCourse?.let { original -> detailOccurrenceDate?.let { date ->
-        cn.bg7qvu.sdutplus.ui.screen.resolvedScheduleUi(courses, displayedTimeBase).firstOrNull { it.id == original.id && it.occurrenceDate == date }
+        cn.bg7qvu.sdutplus.ui.screen.resolvedScheduleUi(displayCourses, displayedTimeBase).firstOrNull { it.id == original.id && it.occurrenceDate == date }
     } ?: original }) ?: notificationDisplayUi
-    courses.firstOrNull { it.id == quickCourseId }?.let { course ->
+    displayCourses.firstOrNull { it.id == quickCourseId }?.let { course ->
         val reminderKey = CourseReminderKey(routeAccountKey, resolvedTermId, course.id)
         val enabled = reminderScheduler.find(reminderKey)?.enabled == true
         cn.bg7qvu.sdutplus.ui.screen.ScheduleQuickActions(course, enabled,
