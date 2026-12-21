@@ -56,7 +56,7 @@ internal fun CollapsingGlassBrowser(
     val status = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
     val tabHeight = (48f * density.fontScale.coerceIn(1f, 2f)).dp
     val headerHeight = 52.dp + tabHeight + 8.dp
-    val collapse by remember(state) { derivedStateOf {
+    val collapseState = remember(state) { derivedStateOf {
         val first = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }
         browserCollapse(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, first?.size ?: 1)
     } }
@@ -99,8 +99,8 @@ internal fun CollapsingGlassBrowser(
                         awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
                     })
                     Box(Modifier.matchParentSize()) {
-                        StatusBarFrost(status + 1.dp, collapse, pageBackdrop)
-                        HeaderGlassSlab(collapse, pageBackdrop, 26.dp,
+                        StatusBarFrost(status + 1.dp, { collapseState.value }, pageBackdrop)
+                        HeaderGlassSlab({ collapseState.value }, pageBackdrop, 26.dp,
                             Modifier.fillMaxSize().padding(start = 10.dp, end = 10.dp, top = status + 4.dp, bottom = 4.dp))
                     }
                     CompositionLocalProvider(LocalControlBackdrop provides controlsBackdrop,
@@ -111,7 +111,7 @@ internal fun CollapsingGlassBrowser(
                             }, verticalAlignment = Alignment.CenterVertically) {
                                 TopBarActionRail { action(0, Icons.AutoMirrored.Filled.ArrowBack, "返回", onBack) }
                                 Box(Modifier.weight(1f).padding(horizontal = 4.dp)) {
-                                    if (collapse > 0f) Text(title, Modifier.graphicsLayer { alpha = collapse },
+                                    Text(title, Modifier.graphicsLayer { alpha = collapseState.value },
                                         style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 actions()

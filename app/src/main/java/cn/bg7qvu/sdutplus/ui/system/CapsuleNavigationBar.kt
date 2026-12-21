@@ -230,16 +230,19 @@ fun CapsuleNavigationBar(
     ) {
         when {
             useGlass -> {
-                // 滚动最小化：分段互斥淡出大底栏、淡入单胶囊，避免过渡期间两套 drawBackdrop 同时运行
-                val minimizeFraction by animateFloatAsState(
+                // 滚动最小化：分段互斥淡出大底栏、淡入单胶囊，并将动画值推迟到 graphicsLayer 阶段读取，避免每帧重组
+                val minimizeFractionState = animateFloatAsState(
                     targetValue = if (collapsed) 1f else 0f,
                     animationSpec = MotionSpring.liquidSettle(),
                     label = "navMinimizeFraction"
                 )
-                if (minimizeFraction < 0.45f) {
+                val showFullBar by remember(minimizeFractionState) {
+                    derivedStateOf { minimizeFractionState.value < 0.45f }
+                }
+                if (showFullBar) {
                     Box(
                         modifier = Modifier.graphicsLayer {
-                            val f = (minimizeFraction / 0.45f).fastCoerceIn(0f, 1f)
+                            val f = (minimizeFractionState.value / 0.45f).fastCoerceIn(0f, 1f)
                             alpha = 1f - f
                             scaleX = 1f - 0.38f * f
                             scaleY = 1f - 0.14f * f
@@ -263,7 +266,7 @@ fun CapsuleNavigationBar(
                         backdrop = requireNotNull(backdrop),
                         onClick = { if (collapsed) onExpandRequest() },
                         modifier = Modifier.graphicsLayer {
-                            val f = ((minimizeFraction - 0.45f) / 0.55f).fastCoerceIn(0f, 1f)
+                            val f = ((minimizeFractionState.value - 0.45f) / 0.55f).fastCoerceIn(0f, 1f)
                             alpha = f
                             val scale = 0.65f + 0.35f * f
                             scaleX = scale
@@ -773,7 +776,7 @@ private fun GlassNavigationBar(
                         accent = accentColor,
                         selectionWeight = selectionWeight,
                         iconPhase = { iconPlayback.phase(index) },
-                        pressProgress = dampedDragAnimation.pressProgress * selectionWeight,
+                        pressProgress = { dampedDragAnimation.pressProgress * selectionWeight },
                         onClick = {
                             onTabSelect(index)
                             if (index == currentIndex) {
@@ -867,7 +870,7 @@ private fun GlassNavigationBar(
                     accent = accentColor,
                     selectionWeight = if (hasSelection) (1f - abs(selectedPosition() - index)).fastCoerceIn(0f, 1f) else 0f,
                     iconPhase = { iconPlayback.phase(index) },
-                    pressProgress = dampedDragAnimation.pressProgress * (1f - abs(selectedPosition() - index)).fastCoerceIn(0f, 1f),
+                    pressProgress = { dampedDragAnimation.pressProgress * (1f - abs(selectedPosition() - index)).fastCoerceIn(0f, 1f) },
                     onClick = null,
                     forceAccent = true
                 )
@@ -1134,7 +1137,7 @@ private fun RowScope.NavTab(
     accent: Color,
     selectionWeight: Float = if (selected) 1f else 0f,
     iconPhase: () -> Float,
-    pressProgress: Float = 0f,
+    pressProgress: () -> Float = { 0f },
     onClick: (() -> Unit)?,
     forceAccent: Boolean = false
 ) {
@@ -1188,8 +1191,9 @@ private fun RowScope.NavTab(
                 .drawWithContent {
                     // Freeze transforms into the optical snapshot instead of retaining a
                     // mutable child hardware layer with an old icon frame.
-                    val scale = (1f + 0.10f * weight) * (1f - 0.04f * pressProgress)
-                    val offsetY = -2.dp.toPx() * weight + 1.dp.toPx() * pressProgress
+                    val press = pressProgress()
+                    val scale = (1f + 0.10f * weight) * (1f - 0.04f * press)
+                    val offsetY = -2.dp.toPx() * weight + 1.dp.toPx() * press
                     withTransform({
                         translate(0f, offsetY)
                         scale(scale, scale, center)

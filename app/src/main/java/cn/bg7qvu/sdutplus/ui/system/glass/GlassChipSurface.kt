@@ -327,41 +327,54 @@ fun Modifier.glassRim(
     } else {
         GlassRecipe.ChipRimAlphaDark
     }
+    // 缓存静止态垂直渐变与描边对象，避免每帧 onDrawWithContent 重复分配。
+    val restInnerAlpha = baseInner * intensity
+    val restInnerBrush = Brush.verticalGradient(
+        colorStops = arrayOf(
+            0.00f to Color.White.copy(alpha = restInnerAlpha),
+            0.50f to Color.White.copy(alpha = restInnerAlpha * 0.55f),
+            1.00f to Color.White.copy(alpha = restInnerAlpha * 0.75f)
+        )
+    )
+    val innerStroke = Stroke(innerWidth)
+    val contourStroke = Stroke(contourWidth)
 
     onDrawWithContent {
         drawContent()
         val p = pressProgress().coerceIn(0f, 1f)
 
-        // 内缘亮线：默认顶部略强，按压时最亮处移向手指
-        val innerAlpha = baseInner * intensity * (1f + GlassRecipe.ChipPressedRimBoost * p)
-        val pointer = pointerOffset()
-        val innerBrush = if (pointer != Offset.Unspecified && p > 0.01f && size.minDimension > 0f) {
-            // 用触点为中心的径向渐变去调制边缘线的亮度分布：
-            // 靠近手指的那一段更亮。半径取整个控件，保证渐变覆盖全边缘。
-            val travel = GlassRecipe.ChipHighlightTravel * p
-            val center = Offset(
-                size.width / 2f + (pointer.x - size.width / 2f) * travel,
-                size.height / 2f + (pointer.y - size.height / 2f) * travel
-            )
-            Brush.radialGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = innerAlpha * 1.25f),
-                    Color.White.copy(alpha = innerAlpha * 0.55f)
-                ),
-                center = center,
-                radius = size.maxDimension * 0.85f
-            )
+        // 内缘亮线：静止态直接复用缓存画刷；按压时最亮处移向手指
+        val innerBrush = if (p <= 0.01f) {
+            restInnerBrush
         } else {
-            Brush.verticalGradient(
-                colorStops = arrayOf(
-                    0.00f to Color.White.copy(alpha = innerAlpha),
-                    0.50f to Color.White.copy(alpha = innerAlpha * 0.55f),
-                    1.00f to Color.White.copy(alpha = innerAlpha * 0.75f)
+            val innerAlpha = restInnerAlpha * (1f + GlassRecipe.ChipPressedRimBoost * p)
+            val pointer = pointerOffset()
+            if (pointer != Offset.Unspecified && size.minDimension > 0f) {
+                val travel = GlassRecipe.ChipHighlightTravel * p
+                val center = Offset(
+                    size.width / 2f + (pointer.x - size.width / 2f) * travel,
+                    size.height / 2f + (pointer.y - size.height / 2f) * travel
                 )
-            )
+                Brush.radialGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = innerAlpha * 1.25f),
+                        Color.White.copy(alpha = innerAlpha * 0.55f)
+                    ),
+                    center = center,
+                    radius = size.maxDimension * 0.85f
+                )
+            } else {
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.00f to Color.White.copy(alpha = innerAlpha),
+                        0.50f to Color.White.copy(alpha = innerAlpha * 0.55f),
+                        1.00f to Color.White.copy(alpha = innerAlpha * 0.75f)
+                    )
+                )
+            }
         }
         translate(insetPx, insetPx) {
-            drawOutline(innerOutline, brush = innerBrush, style = Stroke(innerWidth))
+            drawOutline(innerOutline, brush = innerBrush, style = innerStroke)
         }
 
         // 外轮廓：均匀一圈，界定形状。按下时收紧变实，像被压出的应力边
@@ -370,7 +383,7 @@ fun Modifier.glassRim(
         } else {
             Color.White.copy(alpha = baseContour * intensity * (1f + 0.5f * p))
         }
-        drawOutline(outline, color = contourColor, style = Stroke(contourWidth))
+        drawOutline(outline, color = contourColor, style = contourStroke)
     }
 }
 

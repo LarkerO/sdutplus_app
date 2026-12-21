@@ -123,9 +123,23 @@ internal fun StatusBarFrost(
     collapse: Float,
     backdrop: Backdrop?
 ) {
+    val currentCollapse = androidx.compose.runtime.rememberUpdatedState(collapse)
+    StatusBarFrost(height = height, collapseProvider = { currentCollapse.value }, backdrop = backdrop)
+}
+
+@Composable
+internal fun StatusBarFrost(
+    height: Dp,
+    collapseProvider: () -> Float,
+    backdrop: Backdrop?
+) {
     val appearance = LocalWallpaperAppearanceColors.current
+    val visible = remember(collapseProvider) {
+        androidx.compose.runtime.derivedStateOf { collapseProvider() > 0.01f }
+    }.value
     if (backdrop == null || !isBackdropSupported()) {
-        val tint = appearance.solidSurface.copy(alpha = appearance.solidSurface.alpha * collapse.coerceIn(0f, 1f))
+        val collapse = collapseProvider().coerceIn(0f, 1f)
+        val tint = appearance.solidSurface.copy(alpha = appearance.solidSurface.alpha * collapse)
         cn.bg7qvu.sdutplus.ui.theme.ReportStatusBarSurface(tint.compositeOver(wallpaperHeaderTint()))
         // Fade the paint itself, without a capture layer, DstIn mask or hardware shadow.
         val solidStop = if (height > 0.dp) ((height - StatusBarFrostFade) / height).coerceIn(0f, 1f) else 0f
@@ -136,16 +150,15 @@ internal fun StatusBarFrost(
     }
     val isLightTheme = appearance.usesDarkForeground
     val customWallpaper = cn.bg7qvu.sdutplus.manager.AppearanceSettingsManager.mode != cn.bg7qvu.sdutplus.manager.WallpaperMode.Preset
-    val clampedCollapse = collapse.coerceIn(0f, 1f)
     val tint = if (customWallpaper) appearance.surface else if (isLightTheme) {
         Color.White.copy(alpha = 0.46f)
     } else {
         Color(0xFF1E2024).copy(alpha = 0.52f)
     }
-    val reportedTint = tint.copy(alpha = tint.alpha * clampedCollapse)
+    val reportedTint = if (visible) tint else Color.Transparent
     val baseTint = wallpaperHeaderTint()
     cn.bg7qvu.sdutplus.ui.theme.ReportStatusBarSurface(reportedTint.compositeOver(baseTint))
-    if (clampedCollapse <= 0.01f) return
+    if (!visible) return
     val solidStop = if (height > 0.dp) ((height - StatusBarFrostFade) / height).coerceIn(0f, 1f) else 0f
     val tintBrush = remember(tint, solidStop) {
         Brush.verticalGradient(0f to tint, solidStop to tint, 1f to tint.copy(alpha = 0f))
@@ -154,7 +167,7 @@ internal fun StatusBarFrost(
         modifier = Modifier
             .fillMaxWidth()
             .height(height)
-            .graphicsLayer { alpha = clampedCollapse }
+            .graphicsLayer { alpha = collapseProvider().coerceIn(0f, 1f) }
             // 固定 blur 半径并通过外层 alpha 渐显，避免滚动期间每帧重建 RenderEffect，
             // 同时去掉 Offscreen + DstIn 离屏合成层。
             .drawBackdrop(
@@ -191,19 +204,37 @@ internal fun HeaderGlassSlab(
     cornerRadius: Dp,
     modifier: Modifier = Modifier
 ) {
+    val currentStrength = androidx.compose.runtime.rememberUpdatedState(strength)
+    HeaderGlassSlab(
+        strengthProvider = { currentStrength.value },
+        backdrop = backdrop,
+        cornerRadius = cornerRadius,
+        modifier = modifier
+    )
+}
+
+@Composable
+internal fun HeaderGlassSlab(
+    strengthProvider: () -> Float,
+    backdrop: Backdrop?,
+    cornerRadius: Dp,
+    modifier: Modifier = Modifier
+) {
     val appearance = LocalWallpaperAppearanceColors.current
-    val slabShape = RoundedCornerShape(cornerRadius)
+    val slabShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     if (backdrop == null || !isBackdropSupported()) {
         // Fill the complete rounded surface in one ordinary draw. A separate
         // elevation shadow beneath a fading fill can leave a hollow frame on
         // some renderers. Neither that shadow nor glass capture belongs here.
         Box(modifier.background(appearance.solidSurface.copy(
-            alpha = appearance.solidSurface.alpha * strength.coerceIn(0f, 1f)
+            alpha = appearance.solidSurface.alpha * strengthProvider().coerceIn(0f, 1f)
         ), slabShape))
         return
     }
-    val clampedStrength = strength.coerceIn(0f, 1f)
-    if (clampedStrength <= 0.01f) return
+    val visible = remember(strengthProvider) {
+        androidx.compose.runtime.derivedStateOf { strengthProvider() > 0.01f }
+    }.value
+    if (!visible) return
     val isLightTheme = appearance.usesDarkForeground
     val customWallpaper = cn.bg7qvu.sdutplus.manager.AppearanceSettingsManager.mode != cn.bg7qvu.sdutplus.manager.WallpaperMode.Preset
     val accessibility = rememberGlassAccessibilityMode()
@@ -227,7 +258,7 @@ internal fun HeaderGlassSlab(
 
     Box(
         modifier = modifier
-            .graphicsLayer { alpha = clampedStrength }
+            .graphicsLayer { alpha = strengthProvider().coerceIn(0f, 1f) }
             .drawBackdrop(
                 backdrop = backdrop,
                 shape = { slabShape },
