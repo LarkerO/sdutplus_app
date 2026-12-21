@@ -27,6 +27,22 @@ internal fun energyView(context: Context, account: String): WebView {
     }
 }
 
+internal fun WebView.readEnergySnapshot(receive: (String?) -> Unit) {
+    evaluateJavascript("""(() => {
+        if (location.href !== '$ENERGY_QUERY') return null;
+        const form = document.querySelector('form#form1');
+        if (!form) return null;
+        const snapshot = document.createElement('div');
+        for (const node of document.querySelectorAll('$ENERGY_SNAPSHOT')) {
+            if (node === form || !form.contains(node)) snapshot.appendChild(node.cloneNode(true));
+        }
+        snapshot.querySelectorAll('input[type=hidden],script').forEach(el => el.remove());
+        return snapshot.innerHTML;
+    })()""") { raw ->
+        receive(runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull())
+    }
+}
+
 // A login redirects to a fresh query form. Never reuse the old page's state across that boundary.
 internal class EnergyFlow(private val navigate: suspend (EnergyStep?) -> EnergyForm) {
     private var previous: List<EnergyOption>? = null
@@ -88,14 +104,7 @@ internal class EnergyBrowser(val view: WebView, private val previous: WebViewCli
                 if (result.isCompleted || view.url != url) return
                 if (energyLoginRedirect(url)) { reject(url); return }
                 if (!started || url != ENERGY_QUERY) return
-                view.evaluateJavascript("""(() => {
-                    if (location.href !== '$ENERGY_QUERY') return null;
-                    const form = document.getElementById('form1')?.cloneNode(true);
-                    if (!form) return null;
-                    form.querySelectorAll('input[type=hidden],script').forEach(el => el.remove());
-                    return form.outerHTML;
-                })()""") { raw ->
-                    val html = runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull()
+                view.readEnergySnapshot { html ->
                     if (html == null) result.completeExceptionally(EnergyQueryError("未找到电量查询表单，请打开后勤服务检查。"))
                     else result.complete(html)
                 }

@@ -50,8 +50,13 @@ internal data class EnergyStep(val target: String, val value: String? = null) {
     }
 }
 
+// The result spans are siblings of the payment form, not its children.
+internal const val ENERGY_SNAPSHOT = "form#form1, #lblroom, #lblyue"
+
 internal class EnergyForm(html: String) {
-    private val form = requireNotNull(Jsoup.parse(html).selectFirst("form#form1"))
+    private val document = Jsoup.parse(html)
+    private val form = document.selectFirst("form#form1")
+        ?: throw EnergyQueryError("未找到后勤查询表单，请在学校网页中查看。")
     private val lists = (1..3).map { "DropDownList$it" }
 
     fun options(level: Int): List<EnergyOption> = if (level == 0) {
@@ -72,10 +77,14 @@ internal class EnergyForm(html: String) {
     }
 
     fun reading(path: List<EnergyOption>): Meter {
-        val location = requireNotNull(form.selectFirst("#lblroom")).text().trim()
-        require(location == path.first().label + "照明插座-" + path.last().label)
-        val match = requireNotNull(Regex("""([+-]?\d+(?:\.\d+)?)\s*kW·h""").matchEntire(
-            requireNotNull(form.selectFirst("#lblyue")).text()))
+        val location = document.select("#lblroom").singleOrNull()?.text()?.trim()
+            ?: throw EnergyQueryError("学校页面未返回房间位置，请在学校网页中查看查询结果。")
+        if (location != path.first().label + "照明插座-" + path.last().label) {
+            throw EnergyQueryError("查询结果与所选宿舍或照明插座不符，请重新核对。")
+        }
+        val amount = document.select("#lblyue").singleOrNull()?.text().orEmpty()
+        val match = Regex("""([+-]?\d+(?:\.\d+)?)\s*kW·h""").matchEntire(amount)
+            ?: throw EnergyQueryError("学校页面未返回可识别的剩余电量，请稍后重试。")
         return Meter(path, match.groupValues[1].toDouble().also { require(it.isFinite()) }, System.currentTimeMillis())
     }
 

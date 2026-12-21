@@ -1,6 +1,7 @@
 package cn.bg7qvu.sdutplus.study
 
 import org.junit.Assert.*
+import org.jsoup.Jsoup
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 
@@ -20,10 +21,13 @@ class EnergyTest {
         </form>
     """
     private val result = """
-        <form id=form1 action="pay/stu_elc_pre.aspx?Xiaoqu_ID=2&amp;Room_ID=42&amp;xiaoqu=%u4e1c">
-          <span id=lblroom>东校区照明插座-模拟室   </span><span id=lblyue>-0.25 kW·h</span>
-          <a id=LinkButton1>充值</a>
-        </form>
+        <div class="weui-form-preview">
+          <div class="weui-form-preview__hd"><em><span id=lblyue>-0.25 kW·h</span></em></div>
+          <div class="weui-form-preview__bd"><span><span id=lblroom>东校区照明插座-模拟室   </span></span></div>
+          <form id=form1 action="pay/stu_elc_pre.aspx?Xiaoqu_ID=2&amp;Room_ID=42&amp;xiaoqu=%u4e1c">
+            <div class="weui-form-preview__ft"><a id=LinkButton1>充值</a></div>
+          </form>
+        </div>
     """
 
     @Test fun lightingControlsUseTheSchoolsOwnPostbackHandlers() {
@@ -42,13 +46,27 @@ class EnergyTest {
         assertThrows(IllegalArgumentException::class.java) { EnergyForm(selection.replace("照明插座","空调用电")).next(path) }
     }
 
+    @Test fun snapshotKeepsResultOutsidePaymentForm() {
+        val doc = Jsoup.parse(result)
+        val previous = doc.select("form#form1").outerHtml()
+        assertThrows(EnergyQueryError::class.java) { EnergyForm(previous).reading(path) }
+        val snapshot = doc.select(ENERGY_SNAPSHOT).outerHtml()
+        val form = EnergyForm(snapshot)
+        assertEquals(-0.25, form.reading(path).kwh, 0.0)
+        assertTrue(form.recharge(path).contains("Room_ID=42"))
+        assertEquals(12.5, EnergyForm(snapshot.replace("-0.25", "12.50")).reading(path).kwh, 0.0)
+        assertThrows(EnergyQueryError::class.java) { EnergyForm(snapshot + "<span id=lblyue>1 kW·h</span>").reading(path) }
+    }
+
     @Test fun rejectMismatchedRoomOrUnexpectedResultBeforeRecharge() {
         val form = EnergyForm(result)
         assertEquals(-0.25, form.reading(path).kwh, 0.0)
         val post = form.recharge(path)
         assertTrue(post.endsWith("&xiaoqu=%u4e1c"))
-        listOf("照明插座" to "空调用电", "模拟室" to "其他室", "-0.25" to "未知",
-            "Room_ID=42" to "Room_ID=43", "pay/" to "https://invalid.example/").forEach { (from, to) ->
+        listOf("照明插座" to "空调用电", "模拟室" to "其他室", "-0.25" to "未知").forEach { (from, to) ->
+            assertThrows(EnergyQueryError::class.java) { EnergyForm(result.replace(from, to)).recharge(path) }
+        }
+        listOf("Room_ID=42" to "Room_ID=43", "pay/" to "https://invalid.example/").forEach { (from, to) ->
             assertThrows(IllegalArgumentException::class.java) { EnergyForm(result.replace(from, to)).recharge(path) }
         }
     }
