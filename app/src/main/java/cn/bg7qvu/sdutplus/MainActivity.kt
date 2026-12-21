@@ -32,7 +32,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -53,9 +52,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
@@ -89,9 +86,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.clip
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
@@ -602,7 +597,6 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
                     }
                 }
 
-            AppBuildWatermarks()
             } // 关闭 navBarBackdrop 捕获层
 
             // 底栏位于捕获层外，避免采样源包含底栏自身。
@@ -656,17 +650,4 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
             FloatingNoticeHost(modifier = Modifier.fillMaxSize())
         }
     }
-}
-
-@Composable
-private fun BoxScope.AppBuildWatermarks() {
-    Text(
-        text = "开源版 · 请勿商用",
-        modifier = Modifier
-            .align(Alignment.BottomEnd)
-            .padding(end = 12.dp, bottom = 8.dp),
-        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-        fontSize = 10.sp,
-        fontWeight = FontWeight.Medium
-    )
 }
