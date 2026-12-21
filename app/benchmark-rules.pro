@@ -8,7 +8,7 @@
 
 # Device tests live in a separate APK and call these public APIs after shrinking.
 # Preserve that test boundary; method bodies, private helpers and QuickJS still optimize.
--keep,allowoptimization class com.tyust.course.academic.** { public *; }
+-keep,allowoptimization class cn.bg7qvu.sdutplus.academic.** { public *; }
 # MockWebServer is test-only but shares the app's OkHttp/Okio runtime classes.
 -keep class okhttp3.** { *; }
 -keep class okio.** { *; }

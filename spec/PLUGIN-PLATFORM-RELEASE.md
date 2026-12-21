@@ -1,7 +1,14 @@
-# App 与插件平台协同发布
+# 沙梨+ 发布与内置组件
 
-发布 App 时必须主动同步契约、SDK、网站开发包/文档及插件审核工具链。完整执行规范位于同一工作区的 `../plugins/spec/PLUGIN-PLATFORM-RELEASE.md`（仓库内相对位置为 `../../plugins/spec/PLUGIN-PLATFORM-RELEASE.md`）。规范源码：https://github.com/znjhahaha/zhengfang-plugins/blob/main/spec/PLUGIN-PLATFORM-RELEASE.md 。
+沙梨+ 不向用户开放插件中心。内置新正方包仍用于登录和身份校验。保留原始包、摘要校验、运行沙箱及页面注册表。日常源码推送到 main 仅触发仓库的 Android 测试流程。
 
-`promote-release.yml` 在正式推广前自动运行 `python3 scripts/check_plugin_platform.py`，线上资源和本地宿主契约不一致会阻止创建正式标签/Release。必须完成同步后重试，不能删除门槛、重签原包或手改校验和。
+## 发布前检查
 
-`plugin-audit.yml` 从网站读取工具链元数据、完整下载并校验 SDK/规则。SDK/审核变更后必须运行 `self_test=true` 并核对公开 `audit-toolchain` 收据；真实开发者任务不作为测试样本。已有发布授权覆盖必要同步，不等用户另行提醒 SDK 或工作流。
+1. 核对应用 ID、版本、签名证书、支持架构与更新渠道，确认 APK 只含预期的新正方适配包。验证登录、课表、成绩、考试和升级路径。
+2. 涉及插件契约、SDK 可见宿主行为或审核工具时，逐项核对宿主素材、SDK、门户开发包与文档、审核规则和工具链。发布前完成授权范围内的同步。SDK 或审核变更后通过隔离的自测任务验证，并核对公开 audit-toolchain 收据。不得使用真实开发者任务测试。
+3. 正式推广继续执行 `python3 scripts/check_plugin_platform.py`。线上资源不一致时停止推广，修复并复验。不得删除检查、绕过门槛、重签旧包或手改校验和。
+4. 上游的外部服务、签名记录与发布凭据不代表沙梨+ 已获得部署权限。缺少授权、目标服务或验证收据时明确记录未完成项。只在用户要求的环境执行部署和发布。
+
+## 当前边界
+
+沙梨+ 尚未配置独立更新域名和正式签名分发流程。旧测试迁移包的包名与沙梨+ 不符，必须拒绝。迁移步骤见 [更新服务](APP-UPDATES.md)。本地 Debug APK 仅供开发验证。

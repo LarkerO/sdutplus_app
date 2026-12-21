@@ -78,6 +78,7 @@ __pycache__/
 /docs/*
 !/docs/images/
 !/docs/README.md
+!/docs/SDUT-MIGRATION.md
 /pic/
 /api.md
 /退课API技术文档.md

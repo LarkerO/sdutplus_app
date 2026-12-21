@@ -41,7 +41,7 @@
 
 - `CHANGELOG.md`（1.0.68 起）、`release-notes/v*.md`：逐版本发布说明，是本项目最完整的一手记录。
 - `docs/ui/UI107-COMPONENTS.md`、`UI108-REFRACTION.md`、`UI109-STABILITY.md`、`docs/ui/TOP-BAR-VISIBILITY.md`：描述当前仍在使用或最近一轮的实现。
-- `spec/PREVIEW112-RESTORATION.md`、`spec/PLUGIN-PLATFORM-RELEASE.md`：当前有效的规范与恢复记录。
+- [预览版恢复记录](PREVIEW112-RESTORATION.md) 和 [章节测验排查记录](CHAOXING-CHAPTER-SRCDOC.md) 仅供追溯。沙梨+ 当前规范见 [项目文档](../docs/README.md)。
 - `distribution/README.md`、`docs/ui/UI104-BRANCHES.json`：当前分发说明与分支对照数据。
 
 ## 已知的已移除材料

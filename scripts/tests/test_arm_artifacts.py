@@ -13,7 +13,7 @@ import repair_delivery as repair
 
 
 def receipt():
-    common = dict(packageName='com.tyust.course', versionCode=113, versionName='1.0.113', minSdk=24,
+    common = dict(packageName='cn.bg7qvu.sdutplus', versionCode=113, versionName='1.0.113', minSdk=24,
                   sourceSha='b'*40, buildId='123', signerSha256='e'*64)
     return dict(common, size=9, sha256='a'*64, artifacts={
         abi: dict(common, size=5+i, sha256=marker*64)
@@ -68,7 +68,7 @@ class ArmReceiptTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.common = dict(packageName='com.tyust.course', versionCode=113, versionName='1.0.113', minSdk=24, signerSha256='e'*64)
+        self.common = dict(packageName='cn.bg7qvu.sdutplus', versionCode=113, versionName='1.0.113', minSdk=24, signerSha256='e'*64)
         for abi, filename in [('universal', 'app-release.apk'), *d.ABI_FILES.items()]:
             with zipfile.ZipFile(self.root/filename, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
                 for architecture in (d.ABI_FILES if abi == 'universal' else [abi]):

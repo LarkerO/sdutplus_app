@@ -17,7 +17,7 @@ from promote_release import verify_run, prepare_promotion_notes
 
 def payload(channel='test'):
     return dict(channel=channel, revision=100, versionCode=98, versionName='1.0.98', minSdk=24,
-        packageName='com.tyust.course', size=3, sha256='a'*64, sourceSha='b'*40, buildId='123',
+        packageName='cn.bg7qvu.sdutplus', size=3, sha256='a'*64, sourceSha='b'*40, buildId='123',
         releaseNotes='更新内容', forceUpdate=False, publishedAt='2026-10-01T00:00:00Z',
         mirrors=[dict(id='cf', name='自有镜像', url='https://dl-test.hidisiwa.xyz/a.apk')])
 
@@ -212,7 +212,11 @@ class DeliveryTests(unittest.TestCase):
             self.assertTrue((root/'site/releases/1.0.98'/new['sha256']/'app-release.apk').exists())
             self.assertEqual(json.loads((root/'site/test.json').read_text())['versionCode'],97)
     def test_legacy_pin_is_the_signed_original_test98(self):
-        envelope, p = d.migration_pin('test')
+        # The signed upstream pin must never be accepted as an SDUT Plus APK.
+        with self.assertRaisesRegex(d.DeliveryError, 'Wrong APK package'):
+            d.migration_pin('test')
+        envelope = d.strict_json((d.ROOT / 'distribution/legacy-migration-test.json').read_bytes())
+        p = d.strict_json(base64.b64decode(envelope['payload'], validate=True))
         self.assertEqual(p['versionCode'], 98)
         self.assertEqual(p['sha256'], '501d8f8d0b6a8a738c4dc20f9e0cb05633e5d31c64ef8299138d39771e377c36')
         self.assertIsNone(d.migration_pin('stable'))

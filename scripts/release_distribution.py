@@ -107,7 +107,7 @@ def validate_payload(p, channel=None):
         raise DeliveryError('Manifest payload must be an object')
     if p.get('channel') not in HOSTS or channel and p['channel'] != channel:
         raise DeliveryError('Wrong release channel')
-    if p.get('packageName') != 'com.tyust.course':
+    if p.get('packageName') != 'cn.bg7qvu.sdutplus':
         raise DeliveryError('Wrong APK package')
     for field, minimum, maximum in [('revision', 1, 2**63-1), ('versionCode', 1, 2**31-1), ('minSdk', 24, 1000), ('size', 1, APK_LIMIT)]:
         if type(p.get(field)) is not int or not minimum <= p[field] <= maximum:
@@ -249,7 +249,7 @@ def inspect_apk(apk, budget):
     badging = budget.run([android_tool('aapt'), 'dump', 'badging', str(apk)], 'inspect-apk', 30).decode()
     package = re.search(r"package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", badging)
     sdk = re.search(r"sdkVersion:'(\d+)'", badging)
-    if not package or not sdk or package[1] != 'com.tyust.course':
+    if not package or not sdk or package[1] != 'cn.bg7qvu.sdutplus':
         raise DeliveryError('Invalid release APK')
     return dict(packageName=package[1], versionCode=int(package[2]), versionName=package[3], minSdk=int(sdk[1]),
         size=Path(apk).stat().st_size, sha256=digest(apk), signerSha256=official)

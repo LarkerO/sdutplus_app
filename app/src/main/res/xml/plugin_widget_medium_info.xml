@@ -8,7 +8,7 @@
     android:targetCellHeight="2"
     android:initialLayout="@layout/plugin_widget_grid"
     android:previewLayout="@layout/plugin_widget_grid"
-    android:configure="com.tyust.course.academic.plugin.widget.PluginWidgetConfigActivity"
+    android:configure="cn.bg7qvu.sdutplus.academic.plugin.widget.PluginWidgetConfigActivity"
     android:widgetFeatures="reconfigurable|configuration_optional"
     android:resizeMode="horizontal|vertical"
     android:updatePeriodMillis="1800000"

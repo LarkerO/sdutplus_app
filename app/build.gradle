@@ -77,12 +77,12 @@ if (releaseKeystoreFile != null && isReleaseTask && !hasReleaseSigning) {
 }
 
 android {
-    namespace 'com.tyust.course'
+    namespace 'cn.bg7qvu.sdutplus'
     // Match the stable SDK package's full target hash on fresh SDK installations.
     compileSdkVersion 'android-37.0'
 
     defaultConfig {
-        applicationId "com.tyust.course"
+        applicationId "cn.bg7qvu.sdutplus"
         minSdk 24
         targetSdk 34
         versionCode code

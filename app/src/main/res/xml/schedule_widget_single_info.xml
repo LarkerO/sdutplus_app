@@ -5,6 +5,6 @@
     android:initialLayout="@layout/schedule_widget_single" android:previewLayout="@layout/schedule_widget_single"
     android:previewImage="@drawable/schedule_widget_preview_single"
     android:description="@string/schedule_widget_single_description"
-    android:configure="com.tyust.course.schedule.ScheduleWidgetAppearanceActivity"
+    android:configure="cn.bg7qvu.sdutplus.schedule.ScheduleWidgetAppearanceActivity"
     android:widgetFeatures="reconfigurable|configuration_optional"
     android:resizeMode="horizontal|vertical" android:updatePeriodMillis="1800000" android:widgetCategory="home_screen" />
