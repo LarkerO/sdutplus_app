@@ -21,6 +21,9 @@ def name = versionProps['VERSION_NAME']
 def compactPreview = providers.gradleProperty('compactPreview').map { it.toBoolean() }.getOrElse(false)
 // MuMu is x86_64. Run Gecko natively during device checks rather than via ARM translation.
 def emulatorPreview = providers.gradleProperty('emulatorPreview').map { it.toBoolean() }.getOrElse(false)
+// The school client uses Android WebView. Only optional plugin tools need Gecko and ONNX.
+def fullDebug = providers.gradleProperty('fullDebug').map { it.toBoolean() }.getOrElse(false)
+def runtimeBuilds = ['release', 'benchmark', 'uiPreview'] + (fullDebug ? ['debug'] : [])
 def localSecrets = new Properties()
 def localPropertiesFile = rootProject.file('local.properties')
 
@@ -176,6 +179,17 @@ android {
 
     sourceSets.test.java.srcDir 'src/sharedTest/java'
     sourceSets.androidTest.java.srcDir 'src/sharedTest/java'
+    runtimeBuilds.each { variant ->
+        sourceSets[variant].java.srcDir 'src/fullRuntime/java'
+        sourceSets[variant].assets.srcDir 'src/fullRuntime/assets'
+    }
+    if (!fullDebug) {
+        sourceSets.debug.java.srcDir 'src/compactDebug/java'
+        sourceSets.debug.manifest.srcFile 'src/compactDebug/AndroidManifest.xml'
+    }
+    if (testBuildType in runtimeBuilds) {
+        sourceSets.androidTest.java.srcDir 'src/fullRuntimeAndroidTest/java'
+    }
 
     testOptions {
         // CourseParser 等被测类内部调用 android.util.Log，JVM 单测返回默认值而非抛异常
@@ -193,20 +207,24 @@ android {
 
 dependencies {
     // Core AndroidX
-    implementation 'androidx.core:core-ktx:1.12.0'
+    // Keep the same resolved AndroidX versions with and without GeckoView.
+    implementation 'androidx.core:core-ktx:1.19.0'
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'androidx.webkit:webkit:1.14.0'
-    // Loaded only by the private browser process on API 26+. Android 7 keeps the base App.
-    implementation 'org.mozilla.geckoview:geckoview:157.0.20261005135250'
+    runtimeBuilds.each { variant ->
+        add("${variant}Implementation", 'org.mozilla.geckoview:geckoview:157.0.20261005135250')
+        add("${variant}Implementation", 'com.microsoft.onnxruntime:onnxruntime-android:1.29.0')
+    }
     implementation 'androidx.activity:activity-compose:1.10.1'
     implementation 'androidx.core:core-splashscreen:1.2.0'
-    implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.9.1'
-    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.9.1'
-    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.9.1'
+    implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.11.0'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.11.0'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0'
     
     // Jetpack Compose BOM (Bill of Materials)
     def composeBom = platform('androidx.compose:compose-bom:2026.01.00')
     implementation composeBom
+    implementation 'androidx.compose.runtime:runtime:1.11.1'
     
     // Compose UI
     implementation 'androidx.compose.ui:ui'
@@ -240,7 +258,6 @@ dependencies {
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0'
     implementation 'io.github.dokar3:quickjs-kt-android:1.0.15'
-    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.29.0'
     implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
     
     // Modern UI & Animations
@@ -293,6 +310,12 @@ dependencies {
     testImplementation 'androidx.compose.ui:ui-test-junit4'
     // org.json 在 JVM 单测中来自 android.jar 桩(默认抛异常), 补真实实现供单元测试使用
     testImplementation 'org.json:json:20231013'
+}
+
+// Changing runtime removes large native libraries. Force a non-incremental
+// package on that transition so the APK doesn't retain their unused space.
+tasks.matching { it.name == 'packageDebug' }.configureEach {
+    inputs.property('fullDebugRuntime', fullDebug)
 }
 
 // Windows AIDL includes the native command line in a Java comment. Variant paths
