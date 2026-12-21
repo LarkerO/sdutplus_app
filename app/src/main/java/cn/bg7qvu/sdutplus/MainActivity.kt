@@ -405,9 +405,9 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
             dialogHostState.pageProgress > 0.001f ||
             (!session.expired && updateState.showDialog()) ||
             (sessionNotice.token == session.token && sessionNotice.visible && isTokenExpired)
-        // 仅在弹窗/模态浮层展示期间按需捕获页面内容；日常滚动与切页直接采样静态壁纸，
+        // 仅在完整模式且弹窗/模态浮层展示期间按需捕获页面内容；日常滚动与切页直接采样静态壁纸，
         // 避免整棵页面树每帧全屏重录到 GraphicsLayer 拖垮动画帧率。
-        val capturedPageBackdrop = if (useGlass && !webContentPresent && modalOverlayActive) {
+        val capturedPageBackdrop = if (cn.bg7qvu.sdutplus.ui.system.isLivePageBackdropEnabled() && !webContentPresent && modalOverlayActive) {
             rememberLayerBackdrop()
         } else {
             null

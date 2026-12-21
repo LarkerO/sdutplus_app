@@ -80,6 +80,7 @@ import cn.bg7qvu.sdutplus.ui.system.LocalAppOverlayBottomInset
 import cn.bg7qvu.sdutplus.ui.system.SystemDivider
 import cn.bg7qvu.sdutplus.ui.system.SystemPicker
 import cn.bg7qvu.sdutplus.ui.system.isBackdropSupported
+import cn.bg7qvu.sdutplus.ui.system.isLivePageBackdropEnabled
 import cn.bg7qvu.sdutplus.ui.system.rememberGlassAccessibilityMode
 import cn.bg7qvu.sdutplus.ui.system.reportNoticeAnchor
 import cn.bg7qvu.sdutplus.ui.theme.NeuPrimary
@@ -218,7 +219,7 @@ fun GradesScreen(
     // 内容的捕获层。顶栏玻璃采样「壁纸 + 这一层」，于是列表从玻璃条底下穿过时
     // 会被折射；顶栏本身不在这一层内，不构成自采样。
     val wallpaperBackdrop = LocalAppBackdrop.current
-    val contentBackdrop = if (wallpaperBackdrop != null && isBackdropSupported()) {
+    val contentBackdrop = if (wallpaperBackdrop != null && isLivePageBackdropEnabled()) {
         rememberLayerBackdrop()
     } else {
         null
@@ -226,7 +227,7 @@ fun GradesScreen(
     val headerSampleBackdrop = if (wallpaperBackdrop != null && contentBackdrop != null) {
         rememberCombinedBackdrop(wallpaperBackdrop, contentBackdrop)
     } else {
-        null
+        wallpaperBackdrop?.takeIf { isBackdropSupported() }
     }
 
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()

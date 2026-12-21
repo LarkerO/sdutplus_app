@@ -61,8 +61,8 @@ internal fun CollapsingGlassBrowser(
         browserCollapse(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, first?.size ?: 1)
     } }
     val wallpaper = LocalAppBackdrop.current?.takeIf { isBackdropSupported() }
-    val listLayer = if (wallpaper != null) rememberLayerBackdrop() else null
-    val pageBackdrop = if (wallpaper != null && listLayer != null) rememberCombinedBackdrop(wallpaper, listLayer) else null
+    val listLayer = if (wallpaper != null && isLivePageBackdropEnabled()) rememberLayerBackdrop() else null
+    val pageBackdrop = if (wallpaper != null && listLayer != null) rememberCombinedBackdrop(wallpaper, listLayer) else wallpaper
     // 顶栏按钮与分页条直接采样静态壁纸，不再对玻璃条做二次 layerBackdrop 嵌套重录。
     val controlsBackdrop = wallpaper
     val freshness = remember { GlassLensFreshness() }

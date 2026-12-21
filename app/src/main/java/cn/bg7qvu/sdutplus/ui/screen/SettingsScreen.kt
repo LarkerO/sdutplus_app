@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.VolumeOff
 import androidx.compose.material3.Icon
@@ -96,6 +97,8 @@ fun SettingsScreen(
     onStartupPageSelect: () -> Unit = {},
     glassEffectEnabled: Boolean = true,
     onGlassEffectChange: (Boolean) -> Unit = {},
+    glassSmoothMode: Boolean = false,
+    onGlassSmoothModeChange: (Boolean) -> Unit = {},
     navBarAutoCollapseEnabled: Boolean = true,
     onNavBarAutoCollapseChange: (Boolean) -> Unit = {},
     classQuietSummary: String = "按课表静音，下课恢复原来的声音模式",
@@ -217,6 +220,24 @@ fun SettingsScreen(
                         )
                     }
                 )
+                if (glassEffectEnabled) {
+                    InsetGroupedRow(
+                        icon = Icons.Outlined.Speed,
+                        iconTint = Color(0xFF34C759),
+                        title = "液态玻璃流畅模式",
+                        subtitle = if (glassSmoothMode) {
+                            "仅采样静态壁纸并关闭重度折射，优先高帧率"
+                        } else {
+                            "开启实时折射与动态背景捕获，高刷屏卡顿时可打开"
+                        },
+                        trailing = {
+                            LiquidSwitch(
+                                checked = glassSmoothMode,
+                                onCheckedChange = onGlassSmoothModeChange
+                            )
+                        }
+                    )
+                }
                 InsetGroupedRow(
                     icon = Icons.Outlined.Home,
                     iconTint = MaterialTheme.colorScheme.primary,

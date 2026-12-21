@@ -303,6 +303,13 @@ fun SettingsRoute(
         onStartupPageSelect = { showStartupPageDialog = true },
         glassEffectEnabled = AppearanceSettingsManager.glassEffectEnabled,
         onGlassEffectChange = { AppearanceSettingsManager.updateGlassEffect(it) },
+        glassSmoothMode = AppearanceSettingsManager.glassQualityMode == cn.bg7qvu.sdutplus.manager.GlassQualityMode.Smooth,
+        onGlassSmoothModeChange = { smooth ->
+            AppearanceSettingsManager.updateGlassQualityMode(
+                if (smooth) cn.bg7qvu.sdutplus.manager.GlassQualityMode.Smooth
+                else cn.bg7qvu.sdutplus.manager.GlassQualityMode.Full
+            )
+        },
         navBarAutoCollapseEnabled = AppearanceSettingsManager.navBarAutoCollapseEnabled,
         onNavBarAutoCollapseChange = { AppearanceSettingsManager.updateNavBarAutoCollapse(it) },
         classQuietSummary = classQuietManager.status.summary,

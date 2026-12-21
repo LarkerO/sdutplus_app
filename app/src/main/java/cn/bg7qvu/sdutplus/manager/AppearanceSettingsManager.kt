@@ -94,6 +94,12 @@ fun WallpaperPreset.toStyle(): WallpaperStyle =
 /** 壁纸来源。取代原来的 `useCustomWallpaper` 布尔——它表达不了第三种。 */
 enum class WallpaperMode { Preset, Color, Image }
 
+/** 液态玻璃画质/性能档位。 */
+enum class GlassQualityMode(val displayName: String) {
+    Full("完整"),
+    Smooth("流畅")
+}
+
 /**
  * 由用户挑的一个底色推导出整套壁纸。
  *
@@ -188,6 +194,7 @@ object AppearanceSettingsManager {
     private const val STORE_VERSION = 2
 
     private const val KEY_GLASS_EFFECT = "glass_effect_enabled"
+    private const val KEY_GLASS_QUALITY = "glass_quality_mode"
     private const val KEY_NAV_BAR_AUTO_COLLAPSE = "nav_bar_auto_collapse_enabled"
 
     private const val TAG = "AppearanceSettings"
@@ -227,6 +234,10 @@ object AppearanceSettingsManager {
      * 不需要任何新的渲染代码。
      */
     var glassEffectEnabled by mutableStateOf(true)
+        private set
+
+    /** 液态玻璃画质档位：流畅模式仅采样静态壁纸并关闭重度透镜折射，优先动画帧率。 */
+    var glassQualityMode by mutableStateOf(GlassQualityMode.Full)
         private set
 
     /** 关闭时底部导航栏保持展开；默认沿用滚动收缩行为。 */
@@ -291,6 +302,9 @@ object AppearanceSettingsManager {
             ?.let { name -> runCatching { WallpaperPreset.valueOf(name) }.getOrNull() }
             ?: WallpaperPreset.Aurora
         glassEffectEnabled = prefs?.getBoolean(KEY_GLASS_EFFECT, true) ?: true
+        glassQualityMode = prefs?.getString(KEY_GLASS_QUALITY, null)
+            ?.let { name -> runCatching { GlassQualityMode.valueOf(name) }.getOrNull() }
+            ?: GlassQualityMode.Full
         navBarAutoCollapseEnabled = prefs?.getBoolean(KEY_NAV_BAR_AUTO_COLLAPSE, true) ?: true
         customColor = prefs
             ?.takeIf { it.contains(KEY_CUSTOM_COLOR) }
@@ -361,6 +375,13 @@ object AppearanceSettingsManager {
         if (glassEffectEnabled == enabled) return
         glassEffectEnabled = enabled
         prefs?.edit()?.putBoolean(KEY_GLASS_EFFECT, enabled)?.apply()
+    }
+
+    /** 切换液态玻璃性能档位（完整 / 流畅）。 */
+    fun updateGlassQualityMode(mode: GlassQualityMode) {
+        if (glassQualityMode == mode) return
+        glassQualityMode = mode
+        prefs?.edit()?.putString(KEY_GLASS_QUALITY, mode.name)?.apply()
     }
 
     fun updateNavBarAutoCollapse(enabled: Boolean) {

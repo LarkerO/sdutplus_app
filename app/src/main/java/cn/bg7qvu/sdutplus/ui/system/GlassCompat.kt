@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import com.kyant.shapes.RoundedRectangularShape
 import cn.bg7qvu.sdutplus.manager.AppearanceSettingsManager
+import cn.bg7qvu.sdutplus.manager.GlassQualityMode
 
 enum class GlassCapability {
     Material,
@@ -26,6 +27,8 @@ fun currentGlassCapability(): GlassCapability = when {
     !AppearanceSettingsManager.glassEffectEnabled -> GlassCapability.Material
     Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> GlassCapability.StaticGlass
     !GlassRuntimeGuard.isBackdropEnabled() -> GlassCapability.Material
+    // 流畅模式：保留轻量模糊与边缘光，跳过高开销的实时折射/色散与动态页面捕获。
+    AppearanceSettingsManager.glassQualityMode == GlassQualityMode.Smooth -> GlassCapability.Backdrop
     // 实验期：Android 12（API 31/32）也进入 lens 尝试路径，不预先按版本屏蔽。
     // 库内部 isRuntimeShaderSupported() 仍会在 <33 时 no-op，属于平台能力上限。
     GlassRuntimeGuard.isDynamicOpticsEnabled() -> GlassCapability.DynamicLens
@@ -39,6 +42,13 @@ fun currentGlassCapability(): GlassCapability = when {
 fun isBackdropSupported(): Boolean =
     currentGlassCapability() == GlassCapability.Backdrop ||
         currentGlassCapability() == GlassCapability.DynamicLens
+
+/**
+ * 是否启用页面内容实时捕获（供顶栏/弹窗折射滚动内容）。
+ * 流畅模式下返回 false，顶栏与弹窗直接采样静态壁纸层，避免每帧全屏重录。
+ */
+fun isLivePageBackdropEnabled(): Boolean =
+    isBackdropSupported() && AppearanceSettingsManager.glassQualityMode == GlassQualityMode.Full
 
 /**
  * 实验档：是否进入 lens 调用路径。API 31+ 均放行；

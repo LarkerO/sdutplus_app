@@ -119,8 +119,8 @@ fun ScheduleScreen(
         onTodayClick()
     }
     val wallpaper = LocalAppBackdrop.current
-    val contentBackdrop = if (wallpaper != null && isBackdropSupported()) rememberLayerBackdrop() else null
-    val sample = if (wallpaper != null && contentBackdrop != null) rememberCombinedBackdrop(wallpaper, contentBackdrop) else null
+    val contentBackdrop = if (wallpaper != null && isLivePageBackdropEnabled()) rememberLayerBackdrop() else null
+    val sample = if (wallpaper != null && contentBackdrop != null) rememberCombinedBackdrop(wallpaper, contentBackdrop) else wallpaper?.takeIf { isBackdropSupported() }
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + scheduleHeaderHeight()
     Scaffold(containerColor = Color.Transparent, topBar = {
         Column(Modifier.reportNoticeAnchor()) {
