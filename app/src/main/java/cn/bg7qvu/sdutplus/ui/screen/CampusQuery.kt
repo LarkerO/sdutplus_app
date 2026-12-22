@@ -85,3 +85,23 @@ internal fun CampusRunPanel(account: String, state: CampusQuery<RunTotals>) {
     }
 }
 
+@Composable
+internal fun DormRecordsPanel(account: String, state: CampusQuery<List<DormRecord>>) {
+    Column(verticalArrangement = Arrangement.spacedBy(SectionSpacing)) {
+        InsetGroupedSection(header = "查寝记录") {
+            QueryAction(account, state, "查寝记录", "使用本机保存的统一认证账密查询学工系统") { credential, student, current ->
+                DormRecords().query(credential, student, current)
+            }
+        }
+        state.result?.let { records ->
+            if (records.isEmpty()) Text("暂无查寝记录")
+            records.forEach { row ->
+                InsetGroupedSection(header = row.date.ifBlank { "检查日期未提供" }) {
+                    InsetGroupedRow(row.room.trim().ifBlank { "宿舍未提供" }, subtitle = row.level.takeIf { it.isNotBlank() },
+                        trailing = { Text(row.score.ifBlank { "—" }) })
+                    InsetGroupedRow("违规信息", subtitle = row.violation.ifBlank { "未提供" }, showDivider = false)
+                }
+            }
+        }
+    }
+}

@@ -25,6 +25,7 @@ private const val SEATS = "https://office.chaoxing.com/front/third/apps/seatengi
 
 internal class SportsState {
     val running = CampusQuery<RunTotals>()
+    val dorm = CampusQuery<List<DormRecord>>()
     var report by mutableStateOf<JSONObject?>(null)
 }
 internal val LocalSports = compositionLocalOf { SportsState() }
@@ -84,7 +85,7 @@ internal fun CampusServices(account: String) {
                         }
                     }
                     1 -> item { CampusRunPanel(account, sports.running) }
-                    2 -> item { Text("查寝记录") }
+                    2 -> item { DormRecordsPanel(account, sports.dorm) }
                     3 -> item {
                         InsetGroupedSection(header = "图书馆") {
                             InsetGroupedRow("座位预约", subtitle = "使用学习通登录，在官网预约、查看记录或取消预约",

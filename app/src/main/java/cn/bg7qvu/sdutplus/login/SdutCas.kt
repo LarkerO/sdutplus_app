@@ -145,6 +145,43 @@ internal class SdutCas(
         }
     }
 
+    /** Separate student-affairs session, never imported into the academic browser. */
+    suspend fun dormCookies(username: String, password: String, current: () -> Boolean): List<Cookie> {
+        val home = "https://xgfw.sdut.edu.cn/xsfw/sys/swmsswsapp/*default/index.do".toHttpUrl()
+        fun allowed(url: HttpUrl) = url.isHttps && url.port == 443 &&
+            url.username.isEmpty() && url.password.isEmpty() &&
+            ((url.host == home.host && url.encodedPath.startsWith("/xsfw/")) ||
+                (url.host == "authserver.sdut.edu.cn" && url.encodedPath == "/authserver/login"))
+        suspend fun get(url: HttpUrl): Response {
+            currentCoroutineContext().ensureActive()
+            checkPage(current() && allowed(url))
+            return http.newCall(Request.Builder().url(url).build()).execute()
+        }
+        try {
+            var next = get(home).use(::location)
+            repeat(6) {
+                if (next.host == "authserver.sdut.edu.cn") return@repeat
+                next = get(next).use(::location)
+            }
+            checkPage(allowed(next) && next.host == "authserver.sdut.edu.cn")
+            val service = next.queryParameterValues("service").singleOrNull()?.toHttpUrl() ?: throw WebRequired()
+            checkPage(service == home)
+            next = authenticate(next, username, password, current)
+            checkPage(next.queryParameterValues("ticket").size == 1 &&
+                next.newBuilder().removeAllQueryParameters("ticket").build() == home)
+            repeat(8) {
+                checkPage(next.host == home.host)
+                get(next).use { response ->
+                    if (response.isRedirect) next = location(response) else {
+                        checkPage(response.isSuccessful && current() && jar.cookieHeaderFor(home).isNotBlank())
+                        return jar.cookiesSetBy(home.host, home.port)
+                    }
+                }
+            }
+            throw WebRequired()
+        } finally { jar.clear() }
+    }
+
     suspend fun login(school: SchoolConfig, username: String, password: String, expectedId: String? = null) =
         withContext(Dispatchers.IO) {
             checkPage(AcademicGatewayFactory.supports(school))

@@ -2,6 +2,7 @@ package cn.bg7qvu.sdutplus.login
 
 import kotlinx.coroutines.runBlocking
 import okhttp3.*
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.*
 import org.junit.Test
@@ -22,6 +23,36 @@ class SdutCasTest {
         org.junit.Assert.assertTrue(attempt(service + "?ticket=sample").isSuccess)
         org.junit.Assert.assertTrue(attempt("https://example.org/?ticket=sample").isFailure)
         org.junit.Assert.assertTrue(attempt(service + "?ticket=a&ticket=b").isFailure)
+    }
+
+    @Test fun dormSessionIsIsolatedAndRejectsUnexpectedRedirects() = runBlocking {
+        val home = "https://xgfw.sdut.edu.cn/xsfw/sys/swmsswsapp/*default/index.do"
+        suspend fun attempt(target: String): Result<List<Cookie>> {
+            val memory = MatchingMemoryCookieJar()
+            var calls = 0
+            val client = OkHttpClient.Builder().addInterceptor { chain ->
+                val req = chain.request()
+                val response = Response.Builder().protocol(Protocol.HTTP_1_1).request(req).message("mock")
+                when (++calls) {
+                    1 -> response.code(302).header("Location",
+                        "https://authserver.sdut.edu.cn/authserver/login?service=" +
+                            java.net.URLEncoder.encode(home, "UTF-8"))
+                    2 -> response.code(302).header("Location", target)
+                    else -> {
+                        assertEquals("xgfw.sdut.edu.cn", req.url.host)
+                        memory.saveFromResponse(req.url, listOf(Cookie.Builder().name("fixture").value("sample")
+                            .hostOnlyDomain(req.url.host).path("/xsfw").build()))
+                        response.code(200)
+                    }
+                }.body("".toResponseBody()).build()
+            }.build()
+            return runCatching { SdutCas(client, memory).dormCookies("fixture", "fake") { true } }.also {
+                assertTrue(memory.loadForRequest(home.toHttpUrl()).isEmpty())
+            }
+        }
+        assertEquals(1, attempt(home + "?ticket=sample").getOrThrow().size)
+        assertTrue(attempt("https://example.org/?ticket=sample").isFailure)
+        assertTrue(attempt(home + "?ticket=a&ticket=b").isFailure)
     }
 
     private val login = "https://authserver.sdut.edu.cn/authserver/login?service=https%3A%2F%2Fjw.sdut.edu.cn%2Fsso%2Fddlogin"
