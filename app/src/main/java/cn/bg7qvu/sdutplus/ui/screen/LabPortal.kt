@@ -3,6 +3,7 @@ package cn.bg7qvu.sdutplus.ui.screen
 import android.webkit.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -19,6 +20,8 @@ import java.util.UUID
 
 private const val LAB_ORIGIN = "https://syjxgl.sdut.edu.cn"
 
+internal const val LAB_CAS = "$LAB_ORIGIN/zxcas/"
+
 internal fun labNavigationAllowed(url: String): Boolean = url.toHttpUrlOrNull()?.let {
     it.isHttps && it.port == 443 && it.username.isEmpty() && it.password.isEmpty() &&
         it.host in setOf("syjxgl.sdut.edu.cn", "authserver.sdut.edu.cn", "ehall.sdut.edu.cn")
@@ -28,7 +31,8 @@ internal fun labNavigationAllowed(url: String): Boolean = url.toHttpUrlOrNull()?
 // Login forms, headers, cookies and storage are never read.
 private const val timetableObserver = """
 (() => {
-  if (window !== window.top) return;
+  // The teaching module may run in a same-origin frame.
+  try { if (window.top.location.origin !== location.origin) return; } catch (_) { return; }
   const path = '/teach/teach/stuTime/listStuTimePage';
   const matches = raw => {
     try { const u = new URL(raw, location.href); return u.origin === location.origin && u.pathname === path; }
@@ -50,14 +54,15 @@ private const val timetableObserver = """
         return row;
       });
       const query = {yearterm:q.yearterm,course_id:q.course_id || '',currpage:q.currpage,pagesize:q.pagesize};
-      const total = result.total ?? data.total ?? (list.length < +q.pagesize && +q.currpage === 1 ? list.length : -1);
+      const total = Number(result.total) || Number(data.total) ||
+        (list.length < +q.pagesize && +q.currpage === 1 ? list.length : -1);
       sdutLabs.postMessage(JSON.stringify({query, total, rows}));
     } catch (_) { sdutLabs.postMessage('{}'); }
   };
   const proto = XMLHttpRequest.prototype, open = proto.open, send = proto.send, targets = new WeakSet();
   proto.open = function(method, url, ...rest) {
     targets.delete(this);
-    if (method === 'POST' && matches(url)) targets.add(this);
+    if (String(method).toUpperCase() === 'POST' && matches(url)) targets.add(this);
     return open.call(this, method, url, ...rest);
   };
   proto.send = function(body) {
@@ -91,17 +96,33 @@ internal fun LabPortal(term: String, onDismiss: () -> Unit, onSync: (List<Schedu
     var pending by remember { mutableStateOf<List<ScheduleCourseRecord>?>(null) }
     var hint by remember { mutableStateOf("登录后打开学生实验课表，选择 $term 学期和全部课程。") }
     val profile = remember { "lab-" + UUID.randomUUID() }
-    val pages = remember { LabPages(term) }
+    var pages by remember(term) { mutableStateOf(LabPages(term)) }
+    var browser by remember { mutableStateOf<WebView?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    LaunchedEffect(loading, browser) {
+        val current = browser ?: return@LaunchedEffect
+        if (!loading) return@LaunchedEffect
+        kotlinx.coroutines.delay(12000)
+        if (loading) hint = "加载时间较长，请检查网络，或点「平台首页」切换入口。"
+    }
     GlassSubpage(onDismiss = onDismiss) { close ->
-        GlassPageScaffold(title = "实验教学平台", onBack = close) { padding ->
+        GlassPageScaffold(title = "实验教学平台", onBack = close, actions = {
+            TextButton(onClick = { browser?.loadUrl(LAB_CAS) }) { Text("统一认证") }
+            TextButton(onClick = { browser?.loadUrl("$LAB_ORIGIN/#/login") }) { Text("平台首页") }
+        }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
                 SystemCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Text(hint, style = MaterialTheme.typography.bodyMedium)
                 }
                 AndroidView(modifier = Modifier.fillMaxWidth().weight(1f), factory = { context ->
                     WebView(context).apply {
+                        browser = this
                         WebViewCompat.setProfile(this, profile)
                         settings.apply {
+                            useWideViewPort = true
+                            loadWithOverviewMode = true
+                            builtInZoomControls = true
+                            displayZoomControls = false
                             javaScriptEnabled = true
                             domStorageEnabled = true
                             allowContentAccess = false
@@ -109,18 +130,46 @@ internal fun LabPortal(term: String, onDismiss: () -> Unit, onSync: (List<Schedu
                             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                         }
                         webViewClient = object : WebViewClient() {
+                            override fun onPageStarted(view: WebView, url: String, icon: android.graphics.Bitmap?) {
+                                loading = true
+                                pages = LabPages(term)
+                                hint = "正在打开学校页面…"
+                            }
+                            override fun onPageFinished(view: WebView, url: String) {
+                                if (view !== browser || view.url != url || !loading) return
+                                loading = false
+                                hint = "登录后打开学生实验课表，选择 $term 学期和全部课程。"
+                                view.postDelayed({
+                                    if (browser === view && view.url == url && !loading) {
+                                        view.evaluateJavascript("!!(document.body && (document.body.innerText.trim() || document.querySelector('input,iframe,canvas,img')))", { result ->
+                                            if (result == "false" && browser === view && view.url == url && !loading)
+                                                hint = "页面没有显示内容，请点上方统一认证重试或切换到平台首页。"
+                                        })
+                                    }
+                                }, 3500)
+                            }
+                            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                                if (request.isForMainFrame) {
+                                    loading = false
+                                    hint = "学校页面返回 ${response.statusCode}，请重试或切换入口。"
+                                }
+                            }
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                 if (!request.isForMainFrame || labNavigationAllowed(request.url.toString())) return false
                                 hint = "仅支持学校 HTTPS 登录和实验平台页面。"
                                 return true
                             }
                             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                                if (request.isForMainFrame) hint = "无法打开学校页面，请检查校园网连接后重新进入。"
+                                if (request.isForMainFrame) {
+                                    loading = false
+                                    hint = "无法打开学校页面，请检查校园网连接后点统一认证重试。"
+                                }
                             }
                         }
                         val origins = setOf(LAB_ORIGIN)
-                        WebViewCompat.addWebMessageListener(this, "sdutLabs", origins) { _, msg, origin, main, _ ->
-                            if (!main || origin.toString().trimEnd('/') != LAB_ORIGIN || pending != null) return@addWebMessageListener
+                        WebViewCompat.addWebMessageListener(this, "sdutLabs", origins) { sender, msg, origin, _, _ ->
+                            if (sender !== browser || sender.url?.toHttpUrlOrNull()?.let { it.isHttps && it.host == "syjxgl.sdut.edu.cn" && it.port == 443 } != true ||
+                                origin.toString().trimEnd('/') != LAB_ORIGIN || pending != null) return@addWebMessageListener
                             try {
                                 val data = requireNotNull(msg.data)
                                 require(data.length <= 524288)
@@ -131,9 +180,10 @@ internal fun LabPortal(term: String, onDismiss: () -> Unit, onSync: (List<Schedu
                             }
                         }
                         WebViewCompat.addDocumentStartJavaScript(this, timetableObserver, origins)
-                        loadUrl("$LAB_ORIGIN/#/login")
+                        loadUrl(LAB_CAS)
                     }
                 }, onRelease = { view ->
+                    browser = null
                     view.stopLoading()
                     view.destroy()
                     runCatching { ProfileStore.getInstance().deleteProfile(profile) }

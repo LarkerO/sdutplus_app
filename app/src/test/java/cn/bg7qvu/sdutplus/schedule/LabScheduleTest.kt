@@ -63,6 +63,7 @@ class LabScheduleTest {
     }
 
     @Test fun restrictsPortalNavigation() {
+        assertTrue(labNavigationAllowed(cn.bg7qvu.sdutplus.ui.screen.LAB_CAS))
         assertTrue(labNavigationAllowed("https://syjxgl.sdut.edu.cn/#/login"))
         assertTrue(labNavigationAllowed("https://authserver.sdut.edu.cn/authserver/login"))
         assertFalse(labNavigationAllowed("http://syjxgl.sdut.edu.cn/"))
