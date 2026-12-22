@@ -81,10 +81,8 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.bg7qvu.sdutplus.ui.system.GlassLoadingState
@@ -141,7 +139,6 @@ import cn.bg7qvu.sdutplus.ui.theme.NeuSurface
 
 import java.util.Calendar
 import kotlin.math.roundToInt
-import kotlin.math.ceil
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
 import androidx.lifecycle.repeatOnLifecycle
@@ -251,11 +248,10 @@ fun ScheduleGrid(
         ((constraints.maxWidth - gridPadding.roundToPx() * 2 - timeColumnWidth.roundToPx() -
             ScheduleTimeColumnShadowWidth.roundToPx()) / days.toFloat()).roundToInt()
     }
-    // Measure the whole timetable, not just this week's cards. Paging and live
-    // status changes keep one geometry while names and teachers remain complete.
-    val periodHeight = rememberFullCoursePeriodHeight(courses, columnWidth, weekNameSp, weekPeriodDp in 1..71,
-        if (weekPeriodDp > 0) maxOf(weekPeriodDp.dp, 48.dp * density.fontScale) else maxOf(schedulePeriodHeight() * if (compact) 0.85f else 1f,
-            (if (compact) 70.dp else 76.dp) * density.fontScale.coerceAtLeast(1f)))
+    // Long single-period classes must not stretch the entire timetable.
+    val periodHeight = if (weekPeriodDp > 0) maxOf(weekPeriodDp.dp, 48.dp * density.fontScale)
+        else maxOf(schedulePeriodHeight() * (if (compact) 0.85f else 1f),
+            (if (compact) 70.dp else 76.dp) * density.fontScale.coerceAtLeast(1f))
     val anchor = remember(scrollState) { GridScrollAnchor() }
     val periodPixels = with(density) { periodHeight.toPx() }
     val contentTop = with(density) { (topInset + 8.dp).toPx() }
@@ -480,31 +476,6 @@ private class GridScrollAnchor {
     var top = 0f
     var maximum = 0
     var offset = 0
-}
-
-@Composable
-private fun rememberFullCoursePeriodHeight(courses: List<ScheduleCourseUi>, columnWidth: Int, weekNameSp: Int, shortRows: Boolean, minimum: Dp): Dp {
-    val density = LocalDensity.current
-    val measurer = rememberTextMeasurer(cacheSize = 128)
-    val base = androidx.compose.material3.LocalTextStyle.current.merge(MaterialTheme.typography.labelSmall)
-    return remember(courses, columnWidth, weekNameSp, shortRows, minimum, density, measurer, base) {
-        with(density) {
-            val textWidth = (columnWidth - 2 * 1.dp.roundToPx() - 5.dp.roundToPx() - 2.dp.roundToPx() - 2).coerceAtLeast(1)
-            var height = minimum.toPx()
-            courses.forEach { course ->
-                val duration = (course.endPeriod - course.startPeriod + 1).coerceAtLeast(1)
-                val name = measurer.measure(course.name, courseNameStyle(base, weekNameSp), constraints = Constraints(maxWidth = textWidth)).size.height
-                val metadata = courseLocationStyle(base, duration, shortRows)
-                val teacher = measurer.measure(course.teacher.ifBlank { "教师待定" }, metadata, constraints = Constraints(maxWidth = textWidth)).size.height
-                val room = if (course.location.isBlank()) 0 else measurer.measure(course.location, metadata,
-                    constraints = Constraints(maxWidth = textWidth)).size.height
-                // Keep the optional status lane allocated, including on minute ticks.
-                val required = name + teacher + room + (if (shortRows) (if (duration == 1) 9.dp else 20.dp) else 25.dp).toPx()
-                height = maxOf(height, kotlin.math.ceil(required / duration))
-            }
-            kotlin.math.ceil(height).toDp()
-        }
-    }
 }
 
 private fun ScheduleCourseUi.hasCardStatus() = hasConflict || isCurrent || isNext ||
@@ -749,6 +720,8 @@ fun CourseCard(course: ScheduleCourseUi, shortRows: Boolean = false, weekNameSp:
             ) {
                 Text(
                     text = course.name,
+                    maxLines = (if (shortRows) 2 else 3) * duration,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth().testTag("schedule-name-${course.id}"),
                     style = courseNameStyle(MaterialTheme.typography.labelSmall, weekNameSp),
                     color = MaterialTheme.colorScheme.onSurface,
@@ -758,11 +731,12 @@ fun CourseCard(course: ScheduleCourseUi, shortRows: Boolean = false, weekNameSp:
                 Text(course.teacher.ifBlank { "教师待定" },
                     Modifier.fillMaxWidth().testTag("schedule-teacher-${course.id}"),
                     style = courseLocationStyle(MaterialTheme.typography.labelSmall, duration, shortRows),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, softWrap = true)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = duration, overflow = TextOverflow.Ellipsis)
 
                 if (displayLocation.isNotBlank()) {
                     Text(
                         text = displayLocation,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth().testTag("schedule-location-${course.id}"),
                         style = courseLocationStyle(MaterialTheme.typography.labelSmall, duration, shortRows),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

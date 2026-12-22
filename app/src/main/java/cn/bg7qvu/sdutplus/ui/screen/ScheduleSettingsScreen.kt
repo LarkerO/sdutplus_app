@@ -260,7 +260,7 @@ fun ScheduleSettingsScreen(
                                     { onDisplayPreferences(displayPreferences.copy(weekNameSp = sizes[it])) }, Modifier.width(104.dp))
                             })
                             val heights = cn.bg7qvu.sdutplus.schedule.ScheduleDisplayPreferences.heights
-                            InsetGroupedRow(title = "周视图时间轴高度", subtitle = "每节最低高度，内容较多时自动增高", showDivider = false, trailing = {
+                            InsetGroupedRow(title = "周视图时间轴高度", subtitle = "自动适配屏幕或指定每节高度，点课程查看全文", showDivider = false, trailing = {
                                 cn.bg7qvu.sdutplus.ui.system.SystemPicker(heights.map { if (it == 0) "自动" else "$it dp" },
                                     heights.indexOf(displayPreferences.weekPeriodDp),
                                     { onDisplayPreferences(displayPreferences.copy(weekPeriodDp = heights[it])) }, Modifier.width(104.dp))

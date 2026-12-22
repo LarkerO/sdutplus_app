@@ -12,10 +12,8 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -119,7 +117,8 @@ class ScheduleAdaptationDeviceTest {
         compose.onNodeWithTag("schedule-today", useUnmergedTree = true).assertIsDisplayed()
     }
 
-    @Test fun fullNamesAndTeachersKeepRoomNumbersAtEveryWidthAndFontSize() {
+    @Test fun longCoursesRespectAutoAndManualPeriodHeights() {
+        val period = mutableIntStateOf(0)
         val width = mutableIntStateOf(360)
         val height = mutableIntStateOf(720)
         val font = mutableFloatStateOf(1f)
@@ -135,34 +134,23 @@ class ScheduleAdaptationDeviceTest {
                 CourseSelectorTheme {
                     Box(Modifier.requiredSize(width.intValue.dp, height.intValue.dp)
                         .background(MaterialTheme.colorScheme.background).testTag("schedule-viewport")) {
-                        ScheduleGrid(courses, 1, periodCount = 4, onCourseClick = {})
+                        ScheduleGrid(courses, 1, weekPeriodDp = period.intValue, periodCount = 4, onCourseClick = {})
                     }
                 }
             }
         }
         for (landscape in listOf(false, true)) for (w in listOf(320, 360, 412)) for (f in listOf(1f, 1.3f, 1.6f)) {
             compose.runOnIdle { width.intValue = if (landscape) 640 else w; height.intValue = if (landscape) w else 720; font.floatValue = f }
-            courses.forEach { course ->
-                for ((tag, text) in listOf("schedule-name-${course.id}" to course.name, "schedule-teacher-${course.id}" to course.teacher)) {
-                    val layouts = mutableListOf<TextLayoutResult>()
-                    compose.onNodeWithTag(tag, true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-                    val layout = layouts.single()
-                    assertEquals(text, layout.layoutInput.text.text)
-                    assertFalse("Full text clipped at $w/$f/$landscape: $text", layout.hasVisualOverflow)
-                    assertEquals(text.length, layout.getLineEnd(layout.lineCount - 1))
-                    assertFalse(layout.isLineEllipsized(layout.lineCount - 1))
-                }
-                val results = mutableListOf<TextLayoutResult>()
-                compose.onNodeWithTag("schedule-location-${course.id}", true)
-                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
-                val result = results.single()
-                if (result.hasVisualOverflow) capture("classroom-overflow-${w}-font$f")
-                assertFalse("Location clipped at $w/$f/$landscape: ${course.location}; size=${result.size}, " +
-                    "widthOverflow=${result.didOverflowWidth}, heightOverflow=${result.didOverflowHeight}, " +
-                    "paragraph=${result.multiParagraph.width}x${result.multiParagraph.height}, label=${result.layoutInput.text}, constraints=${result.layoutInput.constraints}", result.hasVisualOverflow)
-                assertEquals(course.location, result.layoutInput.text.text)
-                assertEquals(result.layoutInput.text.length, result.getLineEnd(result.lineCount - 1))
-                assertFalse(result.isLineEllipsized(result.lineCount - 1))
+            for (setting in listOf(0, 48, 108)) {
+                compose.runOnIdle { period.intValue = setting }
+                val viewport = compose.onNodeWithTag("schedule-viewport").fetchSemanticsNode()
+                val scale = viewport.size.width.toFloat() / width.intValue
+                val card = compose.onNodeWithTag("schedule-course-long-one", true).fetchSemanticsNode()
+                val actual = card.size.height / scale
+                val upper = if (setting == 0) 84 * f else maxOf(setting.toFloat(), 48 * f)
+                assertTrue("Card too tall at $w/$f/$setting: $actual", actual <= upper + 2)
+                if (setting > 0) assertTrue(actual >= upper - 5)
+                compose.onNodeWithTag("schedule-name-long-one", true).assertTextEquals(courses.first().name)
             }
             if (!landscape && (f == 1f || w == 320)) capture("classroom-${w}-font$f")
         }
