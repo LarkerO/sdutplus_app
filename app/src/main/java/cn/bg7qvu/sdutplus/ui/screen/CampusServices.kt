@@ -24,6 +24,7 @@ private const val SEATS = "https://office.chaoxing.com/front/third/apps/seatengi
     "&appId=bf2f47cca8e048fbb244678786f6b15b&appKey=78iK663Lvh1zApik&seatId=3126"
 
 internal class SportsState {
+    val running = CampusQuery<RunTotals>()
     var report by mutableStateOf<JSONObject?>(null)
 }
 internal val LocalSports = compositionLocalOf { SportsState() }
@@ -82,7 +83,7 @@ internal fun CampusServices(account: String) {
                             }
                         }
                     }
-                    1 -> item { Text("校园跑") }
+                    1 -> item { CampusRunPanel(account, sports.running) }
                     2 -> item { Text("查寝记录") }
                     3 -> item {
                         InsetGroupedSection(header = "图书馆") {
