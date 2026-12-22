@@ -44,12 +44,16 @@ async function syncSports(id) {
             const a = slots[key]
             const code = state.result && state.result[key + 'State']
             const label = labels[code] || (a ? '已预约' : '状态未知，请在官网核对')
-            return [name, label, a && a.date, a && a.time, slots[key + 'CampusName'], a && a.roomName].filter(Boolean).join(' · ')
+            return {title:name, value:label, subtitle:[a && a.date, a && a.time,
+                slots[key + 'CampusName'], a && a.roomName].filter(Boolean).join(' ')}
         }
         const period = [info.dateStart, info.dateEnd].filter(Boolean).join(' 至 ')
         const closed = (date(info.dateStart) && day < date(info.dateStart)) || (date(info.dateEnd) && day > date(info.dateEnd))
-        return [info.taskName, period && '开放时间 ' + period, closed && '当前不在开放期', slots.freeTest && '免测',
-            slot('indoor', '室内'), slot('outside', '室外')].filter(Boolean).join('\n')
+        return [
+            { title:info.taskName || '体质健康测试', subtitle:period && '开放时间 ' + period },
+            closed && {title:'当前不在开放期'}, slots.freeTest && {title:'免测'},
+            slot('indoor', '室内'), slot('outside', '室外')
+        ].filter(Boolean)
     }
     async function scores() {
         const empty = '暂未公布体测成绩，请稍后再查。'
@@ -62,14 +66,21 @@ async function syncSports(id) {
         const score = detail && list(detail.scoreList)[0]
         if (!score) return empty
         const field = x => x == null || x === '' ? '—' : x
-        return [task.name, '总分 ' + field(score.scoreTotal) + ' · 等级 ' + field(score.scoreLevel),
-            ...(score.scoreList || []).map(x => field(x.projectName) + ' · 成绩 ' + field(x.score1) + ' · 得分 ' + field(x.score2))
-        ].filter(Boolean).join('\n')
+        return [
+            {title: task.name || '体质健康测试'},
+            {title:'总分', value:String(field(score.scoreTotal)), subtitle:'等级 ' + field(score.scoreLevel)},
+            ...(score.scoreList || []).map(x => ({
+                title:String(field(x.projectName)), subtitle:'成绩 ' + field(x.score1), value:'得分 ' + field(x.score2)
+            }))
+        ]
     }
     async function read(fn, name) {
-        try { return await fn() } catch (error) {
+        try {
+            const rows = await fn()
+            return Array.isArray(rows) ? rows : [{title:rows}]
+        } catch (error) {
             if (error === login) throw error
-            return name + '同步失败，请检查网络或在官网核对。'
+            return [{title:name + '同步失败', subtitle:'请检查网络或在官网核对。'}]
         }
     }
     try {

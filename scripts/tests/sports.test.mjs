@@ -33,14 +33,17 @@ async function read(override = {}, hash = '') {
 
 test('预约分室内外，成绩保留零分和缺项', async () => {
     const data = await read()
-    assert.match(data.booking, /室内.*已预约.*测试馆\n室外.*未预约/)
-    assert.match(data.scores, /85.*良好\n跳远.*成绩 —.*得分 0/)
+    assert.equal(data.booking[1].value, '已预约，测试未开始')
+    assert.equal(data.booking[1].subtitle, '测试馆')
+    assert.equal(data.booking[2].value, '未预约')
+    assert.deepEqual(data.scores[1], {title:'总分', value:'85', subtitle:'等级 良好'})
+    assert.deepEqual(data.scores[2], {title:'跳远', subtitle:'成绩 —', value:'得分 0'})
     assert.equal(data.runs, undefined)
 })
 test('预约未开放不阻断成绩', async () => {
     const data = await read({ student: null })
-    assert.match(data.booking, /未开放/)
-    assert.match(data.scores, /85/)
+    assert.match(data.booking[0].title, /未开放/)
+    assert.match(data.scores[1].value, /85/)
 })
 test('登录页或任一请求过期时拒绝导入', async () => {
     assert.equal((await read({}, '#/login')).login, true)

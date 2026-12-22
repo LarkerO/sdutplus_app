@@ -29,10 +29,23 @@ internal val LocalSports = compositionLocalOf { SportsState() }
 @Composable
 internal fun SportsSummary() {
     val report = LocalSports.current.report ?: return
-    SystemCard(Modifier.fillMaxWidth()) {
-        Text("体测成绩", style = MaterialTheme.typography.titleMedium)
-        Text(report.getString("scores"), style = MaterialTheme.typography.bodyMedium)
-        Text(report.getString("time"), style = MaterialTheme.typography.bodySmall)
+    SportsSection("体测成绩", report, "scores")
+}
+
+@Composable
+private fun SportsSection(title: String, report: JSONObject, key: String) {
+    val rows = report.getJSONArray(key)
+    InsetGroupedSection(header = title, footer = report.getString("time")) {
+        repeat(rows.length()) { index ->
+            val row = rows.getJSONObject(index)
+            val value = row.optString("value")
+            InsetGroupedRow(row.getString("title"), subtitle = row.optString("subtitle").takeIf { it.isNotBlank() },
+                showDivider = index < rows.length() - 1,
+                trailing = if (value.isBlank()) null else ({
+                    Text(value, Modifier.widthIn(max = 132.dp), style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary)
+                }))
+        }
     }
 }
 
@@ -43,17 +56,13 @@ internal fun CampusServices(account: String) {
     val sports = LocalSports.current
     val context = LocalContext.current
     GlassPageScaffold("功能", subtitle = "校园服务") { padding ->
-        LazyColumn(Modifier.fillMaxSize().wrapContentWidth().widthIn(max = 680.dp),
+        LazyColumn(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()).wrapContentWidth().widthIn(max = 680.dp),
             contentPadding = PaddingValues(start = PagePadding, end = PagePadding,
-                top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 32.dp),
+                top = 8.dp, bottom = padding.calculateBottomPadding() + 32.dp),
             verticalArrangement = Arrangement.spacedBy(SectionSpacing)) {
-            item {
-                InsetGroupedSection(header = "图书馆") {
-                    InsetGroupedRow("座位预约", subtitle = "使用学习通登录，在官网预约、查看记录或取消预约",
-                        showDivider = false, onClick = { portal = SEATS })
-                }
-                Text("没有权限？请在学习通检查绑定单位是否包含「山东理工大学图书馆」，绑定后重新登录。",
-                    Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+            if (sports.report != null) {
+                item { LocalSports.current.report?.let { SportsSection("体测预约", it, "booking") } }
+                item { SportsSummary() }
             }
             item {
                 InsetGroupedSection(header = "智慧体育") {
@@ -62,13 +71,13 @@ internal fun CampusServices(account: String) {
                     InsetGroupedRow("清除体育登录与数据", showDivider = false, onClick = { clear = true })
                 }
             }
-            sports.report?.let { data ->
-                item { SystemCard(Modifier.fillMaxWidth()) {
-                    Text("体测预约", style = MaterialTheme.typography.titleMedium)
-                    Text(data.getString("booking"))
-                    Text(data.getString("time"), style = MaterialTheme.typography.bodySmall)
-                } }
-                item { SportsSummary() }
+            item {
+                InsetGroupedSection(header = "图书馆") {
+                    InsetGroupedRow("座位预约", subtitle = "使用学习通登录，在官网预约、查看记录或取消预约",
+                        showDivider = false, onClick = { portal = SEATS })
+                }
+                Text("没有权限？请在学习通检查绑定单位是否包含「山东理工大学图书馆」，绑定后重新登录。",
+                    Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -166,9 +175,13 @@ private fun ServicePortal(account: String, site: String, dismiss: () -> Unit) {
                                     state.report = null
                                     "未登录或登录过期，请重新登录。"
                                 }
-                                listOf("booking", "scores", "time").all { data.opt(it) is String } -> {
+                                data.opt("time") is String && listOf("booking", "scores").all { key ->
+                                    val rows = data.optJSONArray(key)
+                                    rows != null && rows.length() in 1..100 &&
+                                        (0 until rows.length()).all { rows.optJSONObject(it)?.opt("title") is String }
+                                } -> {
                                     state.report = data
-                                    data.getString("booking") + "\n返回功能页查看全部同步结果。"
+                                    "已完成查询，返回功能页查看预约和成绩。"
                                 }
                                 else -> "同步失败，请检查网络后重试。"
                             }
