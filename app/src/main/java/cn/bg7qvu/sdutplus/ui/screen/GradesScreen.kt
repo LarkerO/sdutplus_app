@@ -851,6 +851,9 @@ private fun ExamScheduleContent(
                 SystemStatStrip(items = listOf("考试数" to exams.size.toString(),
                     "手动考试" to exams.count { it.manual }.toString(), "查看方式" to "列表"))
                 SystemSectionHeader(title = "考试列表", subtitle = syncStatus.ifBlank { "手动与教务考试共同显示" })
+                exams.map { it.examName.trim() }.filter { it.isNotBlank() }.distinct().forEach { label ->
+                    SystemStatusBadge(text = label, tone = if ("期中" in label) SystemTone.Warning else SystemTone.Info)
+                }
                 if (error.isNotBlank()) Text(error, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -860,25 +863,17 @@ private fun ExamScheduleContent(
                 message = "可点击添加考试，手动安排会保存在本地")
         }
         items(exams, key = { it.recordId.ifBlank { it.courseName + it.examTime + it.examName } }) { exam ->
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ExamItemRow(exam = exam)
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (exam.manual) Text("手动", style = MaterialTheme.typography.labelSmall)
-                    if (onEdit != null) androidx.compose.material3.TextButton(onClick = { onEdit(exam) }) { Text("编辑") }
-                    if (exam.manual && onDelete != null) androidx.compose.material3.TextButton(onClick = { onDelete(exam) }) { Text("删除") }
-                }
-                if (exam.needsRelink) Text("对应的教务考试有多个候选，请编辑并重新关联", color = MaterialTheme.colorScheme.error)
-            }
+            ExamItemRow(exam, onEdit, onDelete)
         }
     }
 }
 
 @Composable
 private fun ExamItemRow(
-    exam: ExamItemUi
+    exam: ExamItemUi,
+    onEdit: ((ExamItemUi) -> Unit)?,
+    onDelete: ((ExamItemUi) -> Unit)?
 ) {
-    val examTone = if (exam.examName.contains("期中")) SystemTone.Warning else SystemTone.Info
-
     SystemCard(
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -896,11 +891,7 @@ private fun ExamItemRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.width(12.dp))
-            SystemStatusBadge(
-                text = if (exam.examName.isBlank()) "考试" else exam.examName,
-                tone = examTone
-            )
+            if (exam.manual) SystemStatusBadge(text = "手动", tone = SystemTone.Info)
         }
 
         ExamDetailRow(
@@ -916,10 +907,16 @@ private fun ExamItemRow(
                 }
             }
         )
-        ExamDetailRow(
-            icon = Icons.Default.Person,
-            text = exam.teacher.ifBlank { "未提供教师信息" }
-        )
+        if (exam.needsRelink) Text("对应的教务考试有多个候选，请编辑并重新关联", color = MaterialTheme.colorScheme.error)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                ExamDetailRow(icon = Icons.Default.Person, text = exam.teacher.ifBlank { "未提供教师信息" })
+            }
+            if (exam.manual && onDelete != null) androidx.compose.material3.TextButton(onClick = { onDelete(exam) }) {
+                Text("删除", color = MaterialTheme.colorScheme.error)
+            }
+            if (onEdit != null) androidx.compose.material3.TextButton(onClick = { onEdit(exam) }) { Text("编辑") }
+        }
     }
 }
 
