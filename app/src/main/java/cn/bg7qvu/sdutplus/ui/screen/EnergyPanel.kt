@@ -35,6 +35,17 @@ internal fun EnergyPanel(token: SessionToken, state: EnergyState) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(SectionSpacing)) {
+        for (meter in state.meters) InsetGroupedSection(header = meter.title) {
+            InsetGroupedRow("剩余 ${meter.kwh} 度", subtitle = meter.summary(),
+                titleColor = if (meter in state.alerts) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+            InsetGroupedRow("充值电费", onClick = { charge = meter })
+            InsetGroupedRow("移除宿舍", showDivider = false, onClick = { remove = meter })
+        }
+        InsetGroupedSection(header = "宿舍电量") {
+            if (state.meters.isEmpty()) InsetGroupedRow("尚未添加宿舍", subtitle = "仅查询照明插座", showDivider = false)
+            else InsetGroupedRow(if (refreshing) "正在刷新…" else "刷新电量", enabled = !refreshing,
+                showDivider = false, onClick = ::refresh)
+        }
         SystemPrimaryButton("添加宿舍", { adding = true }, Modifier.fillMaxWidth())
         InsetGroupedSection(footer = "学校每小时更新一次。开启监控后，低于阈值的宿舍会出现在「全部」顶部。") {
             InsetGroupedRow("监控低电量", trailing = {
@@ -61,17 +72,7 @@ internal fun EnergyPanel(token: SessionToken, state: EnergyState) {
                     }
                 }, showDivider = false)
         }
-        InsetGroupedSection(header = "宿舍电量") {
-            if (state.meters.isEmpty()) InsetGroupedRow("尚未添加宿舍", subtitle = "仅查询照明插座", showDivider = false)
-            else InsetGroupedRow(if (refreshing) "正在刷新…" else "刷新电量", enabled = !refreshing,
-                showDivider = false, onClick = ::refresh)
-        }
-        for (meter in state.meters) InsetGroupedSection(header = meter.title) {
-            InsetGroupedRow("剩余 ${meter.kwh} 度", subtitle = meter.summary(),
-                titleColor = if (meter in state.alerts) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-            InsetGroupedRow("充值电费", onClick = { charge = meter })
-            InsetGroupedRow("移除宿舍", showDivider = false, onClick = { remove = meter })
-        }
+
     }
     if (adding) AddMeter(token, { adding = false }) { meter ->
         update { it.put(meter) }
