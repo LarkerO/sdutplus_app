@@ -7,6 +7,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SdutCasTest {
+    @org.junit.Test fun labRedirectIsRestrictedToTheLabCallback() = kotlinx.coroutines.runBlocking {
+        val service = "https://syjxgl.sdut.edu.cn/zxcas/"
+        suspend fun attempt(target: String) = runCatching {
+            val client = okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
+                val request = chain.request()
+                org.junit.Assert.assertEquals(service, request.url.queryParameter("service"))
+                okhttp3.Response.Builder().request(request).protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(302).message("mock").header("Location", target)
+                    .body(okhttp3.ResponseBody.create(null, "")).build()
+            }.build()
+            SdutCas(client).labRedirect("fixture", "fixture") { true }
+        }
+        org.junit.Assert.assertTrue(attempt(service + "?ticket=sample").isSuccess)
+        org.junit.Assert.assertTrue(attempt("https://example.org/?ticket=sample").isFailure)
+        org.junit.Assert.assertTrue(attempt(service + "?ticket=a&ticket=b").isFailure)
+    }
+
     private val login = "https://authserver.sdut.edu.cn/authserver/login?service=https%3A%2F%2Fjw.sdut.edu.cn%2Fsso%2Fddlogin"
     private val jar = MatchingMemoryCookieJar()
     private val requests = mutableListOf<Request>()

@@ -477,7 +477,7 @@ fun ScheduleRoute(isActive: Boolean = true) {
     if (showLab && isActive) {
         val term = resolvedTermId
         val token = session.token
-        cn.bg7qvu.sdutplus.ui.screen.LabPortal(term, { showLab = false }) { rows ->
+        cn.bg7qvu.sdutplus.ui.screen.LabPortal(term, token, { showLab = false }) { rows ->
             val school = UserManager.getInstance().currentSchool ?: return@LabPortal
             val owner = cn.bg7qvu.sdutplus.study.AcademicDataScope.forSchool(routeAccountKey, school)
             scope.launch {

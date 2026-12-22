@@ -103,6 +103,22 @@ internal class SdutCas(
         return next
     }
 
+    // Only the single-use service redirect enters the isolated lab browser.
+    suspend fun labRedirect(username: String, password: String, current: () -> Boolean): String = withContext(Dispatchers.IO) {
+        val service = "https://syjxgl.sdut.edu.cn/zxcas/".toHttpUrl()
+        val login = "$AUTH/authserver/login".toHttpUrl().newBuilder()
+            .addQueryParameter("service", service.toString()).build()
+        try {
+            checkPage(current() && username.isNotBlank() && password.isNotEmpty())
+            val next = authenticate(login, username, password, current)
+            checkPage(current() && next.queryParameterValues("ticket").size == 1 &&
+                next.newBuilder().removeAllQueryParameters("ticket").build() == service)
+            next.toString()
+        } finally {
+            jar.clear()
+        }
+    }
+
     /** Same CAS form, separate service and jar. Do not broaden academic navigation permissions. */
     suspend fun energyCookies(username: String, password: String, current: () -> Boolean): List<Cookie> = withContext(Dispatchers.IO) {
         val callback = "$ENERGY_ROOT/login_ehall.aspx?callback=stu_elc.aspx".toHttpUrl()

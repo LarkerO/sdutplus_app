@@ -1,6 +1,10 @@
 package cn.bg7qvu.sdutplus.ui.screen
 
 import android.webkit.*
+import cn.bg7qvu.sdutplus.login.SdutCas
+import cn.bg7qvu.sdutplus.manager.SessionToken
+import cn.bg7qvu.sdutplus.manager.UserManager
+import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
@@ -85,7 +89,7 @@ private const val timetableObserver = """
 """
 
 @Composable
-internal fun LabPortal(term: String, onDismiss: () -> Unit, onSync: (List<ScheduleCourseRecord>) -> Unit) {
+internal fun LabPortal(term: String, token: SessionToken, onDismiss: () -> Unit, onSync: (List<ScheduleCourseRecord>) -> Unit) {
     val supported = remember { listOf(WebViewFeature.MULTI_PROFILE, WebViewFeature.WEB_MESSAGE_LISTENER,
         WebViewFeature.DOCUMENT_START_SCRIPT).all(WebViewFeature::isFeatureSupported) }
     if (!supported) {
@@ -99,6 +103,21 @@ internal fun LabPortal(term: String, onDismiss: () -> Unit, onSync: (List<Schedu
     var pages by remember(term) { mutableStateOf(LabPages(term)) }
     var browser by remember { mutableStateOf<WebView?>(null) }
     var loading by remember { mutableStateOf(false) }
+    LaunchedEffect(browser, token) {
+        val view = browser ?: return@LaunchedEffect
+        val user = UserManager.getInstance()
+        val saved = user.currentCasCredential()
+        fun current() = user.sessionState.isCurrent(token) && user.currentAccountStorageKey == token.accountStorageKey &&
+            user.currentCasCredential()?.username == saved?.username
+        hint = "正在连接学校统一认证…"
+        val target = if (saved == null) LAB_CAS else try {
+            SdutCas().labRedirect(saved.username, saved.password, ::current)
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { LAB_CAS }
+        if (browser === view && (view.url.isNullOrBlank() || view.url == "about:blank") && user.sessionState.isCurrent(token)) {
+            view.loadUrl(if (current()) target else LAB_CAS)
+        }
+    }
     LaunchedEffect(loading, browser) {
         val current = browser ?: return@LaunchedEffect
         if (!loading) return@LaunchedEffect
@@ -106,9 +125,9 @@ internal fun LabPortal(term: String, onDismiss: () -> Unit, onSync: (List<Schedu
         if (loading) hint = "加载时间较长，请检查网络，或点「平台首页」切换入口。"
     }
     GlassSubpage(onDismiss = onDismiss) { close ->
-        GlassPageScaffold(title = "实验教学平台", onBack = close, actions = {
-            TextButton(onClick = { browser?.loadUrl(LAB_CAS) }) { Text("统一认证") }
-            TextButton(onClick = { browser?.loadUrl("$LAB_ORIGIN/#/login") }) { Text("平台首页") }
+        GlassPageScaffold(title = "实验课表", onBack = close, actions = {
+            TextButton(onClick = { browser?.loadUrl(LAB_CAS) }) { Text("登录") }
+            TextButton(onClick = { browser?.loadUrl("$LAB_ORIGIN/#/login") }) { Text("首页") }
         }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
                 SystemCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -180,7 +199,6 @@ internal fun LabPortal(term: String, onDismiss: () -> Unit, onSync: (List<Schedu
                             }
                         }
                         WebViewCompat.addDocumentStartJavaScript(this, timetableObserver, origins)
-                        loadUrl(LAB_CAS)
                     }
                 }, onRelease = { view ->
                     browser = null
