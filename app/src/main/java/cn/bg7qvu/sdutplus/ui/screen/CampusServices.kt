@@ -40,7 +40,6 @@ internal fun SportsSummary(running: Boolean) {
 @Composable
 internal fun CampusServices(account: String) {
     var portal by remember { mutableStateOf<String?>(null) }
-    var warn by remember { mutableStateOf(false) }
     var clear by remember { mutableStateOf(false) }
     val sports = LocalSports.current
     val context = LocalContext.current
@@ -59,10 +58,10 @@ internal fun CampusServices(account: String) {
             }
             item {
                 InsetGroupedSection(header = "智慧体育") {
-                    InsetGroupedRow("体测预约与改约", subtitle = "登录官网后点击同步，读取预约、成绩和跑步进度",
+                    InsetGroupedRow("体测预约与改约", subtitle = "HTTP 未加密 · 登录官网后点击同步",
+                        onClick = { portal = HTTP_SPORTS })
+                    InsetGroupedRow("使用 HTTPS 访问", subtitle = "加密连接 · 需平台支持",
                         onClick = { portal = SPORTS })
-                    InsetGroupedRow("HTTPS 无法连接？", subtitle = "学校公布的 HTTP 入口 · 连接未加密",
-                        onClick = { warn = true })
                     InsetGroupedRow("清除体育登录与数据", showDivider = false, onClick = { clear = true })
                 }
             }
@@ -83,9 +82,6 @@ internal fun CampusServices(account: String) {
             sports.report = null
             clear = false
         }, onDismiss = { clear = false })
-    if (warn) SystemConfirmDialog("打开未加密的智慧体育官网？",
-        "账号、密码、登录状态和体育数据可能被截获或篡改。请优先使用 HTTPS。继续将使用独立临时窗口，关闭后不再复用登录状态。",
-        onConfirm = { warn = false; portal = HTTP_SPORTS }, onDismiss = { warn = false }, confirmText = "继续访问")
     portal?.let { ServicePortal(account, it) { portal = null } }
 }
 
