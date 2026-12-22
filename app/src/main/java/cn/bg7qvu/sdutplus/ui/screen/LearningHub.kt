@@ -114,99 +114,108 @@ private fun LearningHub(token: SessionToken, data: Map<LearningSite, LearningDat
         .sortedBy { it.second.due ?: Long.MAX_VALUE }
     val count = alerts.size + tasks.count { it.second.status(now) == WorkState.OPEN }
     GlassPageScaffold(if (close == null) "待办" else "课程与平台", subtitle = if (showEnergy) "已添加 ${energy.meters.size} 间宿舍" else if (close == null) "待完成 $count 项" else null, onBack = close) { padding ->
-        LazyColumn(Modifier.fillMaxSize().wrapContentWidth().widthIn(max = 680.dp),
-            contentPadding = PaddingValues(start = PagePadding, end = PagePadding,
-                top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 32.dp),
-            verticalArrangement = Arrangement.spacedBy(SectionSpacing)) {
-            if (close != null) item {
-                SystemSegmentedControl(listOf("课程", "平台"), tab - 1, { tab = it + 1 })
-            }
-            if (close != null) {
-                item { InsetGroupedSection(header = "待办显示") {
-                    InsetGroupedRow("按课程分组", trailing = { LiquidSwitch(checked = grouped, onCheckedChange = { prefs.edit().putBoolean(prefix + "grouped", it).apply() }) })
-                    InsetGroupedRow("显示已完成和已截止", showDivider = false,
-                        trailing = { LiquidSwitch(checked = history, onCheckedChange = { prefs.edit().putBoolean(prefix + "history", it).apply() }) })
-                } }
-            }
-            if (tab != 2) item {
-                val labels = sites.map { it.label }
-                if (tab == 0) SystemCompactSegmentedControl(listOf("全部", "能源") + labels, filter, { filter = it })
-                else SystemSegmentedControl(listOf("全部") + labels, filter, { filter = it })
-            }
-            if (showEnergy) {
-                item { EnergyPanel(token, energy) }
-            } else if (tab == 2) {
-                item { LearningPreferences(account, data, now) }
-                item { SystemCard { Text("学习通和智慧树使用网页登录，课程伴侣使用独立账号登录。平台数据按当前教务账号保存，切换平台身份前请先解绑。", style = MaterialTheme.typography.bodyMedium) } }
-                for (site in sites) item {
-                    val source = data.getValue(site)
-                    val status = remember(revision, account, site) { LearningSync.status(context, account, site) }
-                    val last = if (source.synced > 0) listOf("上次更新 " + learningTime(source.synced), status)
-                        .filter { it.isNotBlank() }.joinToString(" · ") else "尚未导入"
-                    InsetGroupedSection(header = site.label, footer = last) {
-                        InsetGroupedRow(if (site in expired) "重新登录" else "登录与同步",
-                            subtitle = (if (site == LearningSite.ETC) "课程伴侣账号登录" else "在官方页面读取") + " · 待完成 ${source.pending(now)} 项", enabled = !busy,
-                            onClick = {
-                                if (site == LearningSite.ETC) companionLogin = true else portal = site to site.entry
-                            })
-                        if (site == LearningSite.ETC) InsetGroupedRow("打开网页版", enabled = !busy,
-                            onClick = { portal = site to site.entry })
-                        InsetGroupedRow("解除关联", subtitle = "清除本地登录环境、课程与待办",
-                            enabled = !busy, showDivider = false, onClick = { unlink = site })
-                    }
+        Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())
+            .wrapContentWidth().widthIn(max = 680.dp)) {
+            if (tab == 0) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = PagePadding, vertical = 8.dp)) {
+                    SystemCompactSegmentedControl(listOf("全部", "能源") + sites.map { it.label }, filter, { filter = it })
                 }
-            } else if (tab == 1) {
-                for (site in selected) {
-                    val source = data.getValue(site)
-                    val courses = source.rows.groupBy { it.group }
-                    for ((id, rows) in courses) item {
-                        val course = rows.firstOrNull { it.state == WorkState.COURSE }
-                        val hidden = id in source.hidden
-                        val name = rows.first().course.ifBlank { "未分类" }
-                        InsetGroupedSection(header = site.label) {
-                            val details = listOfNotNull(course?.kind, course?.progress?.takeIf { it.isNotBlank() },
-                                course?.due?.let { "结束 " + learningTime(it) },
-                                "待完成 ${rows.count { it.status(now) == WorkState.OPEN }} 项")
-                            InsetGroupedRow(name, subtitle = details.joinToString(" · "),
-                                onClick = { portal = site to (course?.url ?: site.entry) })
-                            InsetGroupedRow(if (hidden) "恢复待办" else "隐藏这门课的待办", showDivider = false,
-                                enabled = !busy, onClick = { save(site) { old -> old.copy(hidden =
-                                    if (hidden) old.hidden - id else old.hidden + id) } })
+            }
+            key(tab, filter) {
+                LazyColumn(Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = PagePadding, end = PagePadding,
+                        top = 8.dp, bottom = padding.calculateBottomPadding() + 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(SectionSpacing)) {
+                    if (close != null) item {
+                        SystemSegmentedControl(listOf("课程", "平台"), tab - 1, { tab = it + 1 })
+                    }
+                    if (close != null) {
+                        item { InsetGroupedSection(header = "待办显示") {
+                            InsetGroupedRow("按课程分组", trailing = { LiquidSwitch(checked = grouped, onCheckedChange = { prefs.edit().putBoolean(prefix + "grouped", it).apply() }) })
+                            InsetGroupedRow("显示已完成和已截止", showDivider = false,
+                                trailing = { LiquidSwitch(checked = history, onCheckedChange = { prefs.edit().putBoolean(prefix + "history", it).apply() }) })
+                        } }
+                    }
+                    if (tab == 1) item {
+                        val labels = sites.map { it.label }
+                        SystemSegmentedControl(listOf("全部") + labels, filter, { filter = it })
+                    }
+                    if (showEnergy) {
+                        item { EnergyPanel(token, energy) }
+                    } else if (tab == 2) {
+                        item { LearningPreferences(account, data, now) }
+                        item { SystemCard { Text("学习通和智慧树使用网页登录，课程伴侣使用独立账号登录。平台数据按当前教务账号保存，切换平台身份前请先解绑。", style = MaterialTheme.typography.bodyMedium) } }
+                        for (site in sites) item {
+                            val source = data.getValue(site)
+                            val status = remember(revision, account, site) { LearningSync.status(context, account, site) }
+                            val last = if (source.synced > 0) listOf("上次更新 " + learningTime(source.synced), status)
+                                .filter { it.isNotBlank() }.joinToString(" · ") else "尚未导入"
+                            InsetGroupedSection(header = site.label, footer = last) {
+                                InsetGroupedRow(if (site in expired) "重新登录" else "登录与同步",
+                                    subtitle = (if (site == LearningSite.ETC) "课程伴侣账号登录" else "在官方页面读取") + " · 待完成 ${source.pending(now)} 项", enabled = !busy,
+                                    onClick = {
+                                        if (site == LearningSite.ETC) companionLogin = true else portal = site to site.entry
+                                    })
+                                if (site == LearningSite.ETC) InsetGroupedRow("打开网页版", enabled = !busy,
+                                    onClick = { portal = site to site.entry })
+                                InsetGroupedRow("解除关联", subtitle = "清除本地登录环境、课程与待办",
+                                    enabled = !busy, showDivider = false, onClick = { unlink = site })
+                            }
                         }
-                    }
-                }
-            } else {
-                if (alerts.isNotEmpty()) item {
-                    InsetGroupedSection(header = "低电量（${alerts.size}）") {
-                        alerts.forEachIndexed { index, meter ->
-                            InsetGroupedRow("${meter.title} · 剩余 ${meter.kwh} 度", subtitle = meter.summary(),
-                                titleColor = MaterialTheme.colorScheme.error, showDivider = index != alerts.lastIndex,
-                                onClick = { filter = 1 })
+                    } else if (tab == 1) {
+                        for (site in selected) {
+                            val source = data.getValue(site)
+                            val courses = source.rows.groupBy { it.group }
+                            for ((id, rows) in courses) item {
+                                val course = rows.firstOrNull { it.state == WorkState.COURSE }
+                                val hidden = id in source.hidden
+                                val name = rows.first().course.ifBlank { "未分类" }
+                                InsetGroupedSection(header = site.label) {
+                                    val details = listOfNotNull(course?.kind, course?.progress?.takeIf { it.isNotBlank() },
+                                        course?.due?.let { "结束 " + learningTime(it) },
+                                        "待完成 ${rows.count { it.status(now) == WorkState.OPEN }} 项")
+                                    InsetGroupedRow(name, subtitle = details.joinToString(" · "),
+                                        onClick = { portal = site to (course?.url ?: site.entry) })
+                                    InsetGroupedRow(if (hidden) "恢复待办" else "隐藏这门课的待办", showDivider = false,
+                                        enabled = !busy, onClick = { save(site) { old -> old.copy(hidden =
+                                            if (hidden) old.hidden - id else old.hidden + id) } })
+                                }
+                            }
                         }
-                    }
-                }
-                for (state in listOf(WorkState.OPEN, WorkState.UNKNOWN, WorkState.DONE, WorkState.CLOSED)) {
-                    if (!history && state in listOf(WorkState.DONE, WorkState.CLOSED)) continue
-                    val matching = tasks.filter { it.second.status(now) == state }
-                    val groups = matching.groupBy { (site, row) -> if (grouped) site.name + ":" + row.group else "" }
-                    for (group in groups.values) item {
-                        val first = group.first()
-                        val title = if (grouped) "${first.first.label} · ${first.second.course.ifBlank { "未分类" }} · " else ""
-                        InsetGroupedSection(header = title + state.label + "（${group.size}）") {
-                            group.forEachIndexed { i, (site, row) ->
-                                val due = row.due?.let { "截止 " + learningTime(it) } ?: "未提供截止时间"
-                                val source = if (grouped) "" else "${site.label} · ${row.course.ifBlank { "未分类" }} · "
-                                InsetGroupedRow(row.title, subtitle = "$source${row.kind} · $due",
-                                    showDivider = i != group.lastIndex, onClick = { portal = site to row.url })
+                    } else {
+                        if (alerts.isNotEmpty()) item {
+                            InsetGroupedSection(header = "低电量（${alerts.size}）") {
+                                alerts.forEachIndexed { index, meter ->
+                                    InsetGroupedRow("${meter.title} · 剩余 ${meter.kwh} 度", subtitle = meter.summary(),
+                                        titleColor = MaterialTheme.colorScheme.error, showDivider = index != alerts.lastIndex,
+                                        onClick = { filter = 1 })
+                                }
+                            }
+                        }
+                        for (state in listOf(WorkState.OPEN, WorkState.UNKNOWN, WorkState.DONE, WorkState.CLOSED)) {
+                            if (!history && state in listOf(WorkState.DONE, WorkState.CLOSED)) continue
+                            val matching = tasks.filter { it.second.status(now) == state }
+                            val groups = matching.groupBy { (site, row) -> if (grouped) site.name + ":" + row.group else "" }
+                            for (group in groups.values) item {
+                                val first = group.first()
+                                val title = if (grouped) "${first.first.label} · ${first.second.course.ifBlank { "未分类" }} · " else ""
+                                InsetGroupedSection(header = title + state.label + "（${group.size}）") {
+                                    group.forEachIndexed { i, (site, row) ->
+                                        val due = row.due?.let { "截止 " + learningTime(it) } ?: "未提供截止时间"
+                                        val source = if (grouped) "" else "${site.label} · ${row.course.ifBlank { "未分类" }} · "
+                                        InsetGroupedRow(row.title, subtitle = "$source${row.kind} · $due",
+                                            showDivider = i != group.lastIndex, onClick = { portal = site to row.url })
+                                    }
+                                }
                             }
                         }
                     }
+                    if (tab == 0 && !showEnergy && alerts.isEmpty() && tasks.none { history || it.statusForHub(now) } ||
+                        tab == 1 && selected.all { data.getValue(it).rows.isEmpty() }) item {
+                        InsetGroupedSection { InsetGroupedRow("暂无可显示的记录", subtitle = "前往设置 → 课程与平台 → 平台登录或更新数据",
+                            showDivider = false, onClick = if (close == null) null else ({ tab = 2 })) }
+                    }
                 }
-            }
-            if (tab == 0 && !showEnergy && alerts.isEmpty() && tasks.none { history || it.statusForHub(now) } ||
-                tab == 1 && selected.all { data.getValue(it).rows.isEmpty() }) item {
-                InsetGroupedSection { InsetGroupedRow("暂无可显示的记录", subtitle = "前往设置 → 课程与平台 → 平台登录或更新数据",
-                    showDivider = false, onClick = if (close == null) null else ({ tab = 2 })) }
             }
         }
     }
