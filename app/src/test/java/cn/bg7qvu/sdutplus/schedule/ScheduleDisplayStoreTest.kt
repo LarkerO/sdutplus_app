@@ -17,7 +17,7 @@ class ScheduleDisplayStoreTest {
     @Test fun weekGeometrySurvivesRestartAndRejectsInvalidValues() {
         val prefs = MemoryPreferences()
         val store = ScheduleDisplayStore(prefs)
-        val custom = ScheduleDisplayPreferences(weekNameSp = 14, weekPeriodDp = 120)
+        val custom = ScheduleDisplayPreferences(weekNameSp = 14, weekPeriodDp = 48)
         store.write("a", custom)
         assertEquals(custom, ScheduleDisplayStore(prefs).read("a"))
         assertEquals(ScheduleDisplayPreferences(), store.read("b"))

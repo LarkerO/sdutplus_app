@@ -8,7 +8,7 @@ data class ScheduleDisplayPreferences(val dayView: Boolean = true, val showWeeke
     val weekNameSp: Int = 11, val weekPeriodDp: Int = 0) {
     companion object {
         val sizes = (9..15).toList()
-        val heights = listOf(0, 72, 84, 96, 108, 120, 140, 160, 180, 200)
+        val heights = listOf(0, 48, 54, 60, 66, 72, 84, 96, 108, 120, 140, 160, 180, 200)
     }
 }
 data class ScheduleViewPosition(val week: Int, val day: Int, val weekScroll: Int, val dayScroll: Int, val calendar: String)

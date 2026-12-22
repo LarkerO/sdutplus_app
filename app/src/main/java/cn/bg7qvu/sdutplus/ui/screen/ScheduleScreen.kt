@@ -253,8 +253,8 @@ fun ScheduleGrid(
     }
     // Measure the whole timetable, not just this week's cards. Paging and live
     // status changes keep one geometry while names and teachers remain complete.
-    val periodHeight = rememberFullCoursePeriodHeight(courses, columnWidth, weekNameSp,
-        if (weekPeriodDp > 0) maxOf(weekPeriodDp.dp, 70.dp * density.fontScale) else maxOf(schedulePeriodHeight() * if (compact) 0.85f else 1f,
+    val periodHeight = rememberFullCoursePeriodHeight(courses, columnWidth, weekNameSp, weekPeriodDp in 1..71,
+        if (weekPeriodDp > 0) maxOf(weekPeriodDp.dp, 48.dp * density.fontScale) else maxOf(schedulePeriodHeight() * if (compact) 0.85f else 1f,
             (if (compact) 70.dp else 76.dp) * density.fontScale.coerceAtLeast(1f)))
     val anchor = remember(scrollState) { GridScrollAnchor() }
     val periodPixels = with(density) { periodHeight.toPx() }
@@ -345,13 +345,13 @@ fun ScheduleGrid(
                             contentAlignment = Alignment.TopCenter
                         ) {
                             Column(
-                                modifier = Modifier.padding(top = 6.dp),
+                                modifier = Modifier.padding(top = if (weekPeriodDp in 1..71) 1.dp else 6.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(1.dp)
                             ) {
                                 Text(
                                     text = i.toString(),
-                                    style = MaterialTheme.typography.labelLarge,
+                                    style = MaterialTheme.typography.labelLarge.copy(lineHeight = 17.sp),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -361,6 +361,7 @@ fun ScheduleGrid(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontSize = 9.sp,
+                                        lineHeight = 12.sp,
                                         maxLines = 1
                                     )
                                     Text(
@@ -368,6 +369,7 @@ fun ScheduleGrid(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontSize = 9.sp,
+                                        lineHeight = 12.sp,
                                         maxLines = 1
                                     )
                                 }
@@ -405,6 +407,7 @@ fun ScheduleGrid(
                         courses = visibleCourses,
                         periodCount = periodCount,
                         periodHeight = periodHeight,
+                        shortRows = weekPeriodDp in 1..71,
                         weekNameSp = weekNameSp,
                         dayCount = days,
                         dayOrder = columns,
@@ -466,10 +469,10 @@ private fun courseNameStyle(base: TextStyle, size: Int): TextStyle = base.copy(
     letterSpacing = (-0.2).sp
 )
 
-private fun courseLocationStyle(base: TextStyle, duration: Int): TextStyle = base.copy(
+private fun courseLocationStyle(base: TextStyle, duration: Int, shortRows: Boolean): TextStyle = base.copy(
     fontWeight = FontWeight.Normal,
-    fontSize = if (duration <= 2) 9.sp else 9.5.sp,
-    lineHeight = if (duration <= 2) 10.5.sp else 11.sp
+    fontSize = if (shortRows) 8.sp else if (duration <= 2) 9.sp else 9.5.sp,
+    lineHeight = if (shortRows) 9.sp else if (duration <= 2) 10.5.sp else 11.sp
 )
 
 private class GridScrollAnchor {
@@ -480,23 +483,23 @@ private class GridScrollAnchor {
 }
 
 @Composable
-private fun rememberFullCoursePeriodHeight(courses: List<ScheduleCourseUi>, columnWidth: Int, weekNameSp: Int, minimum: Dp): Dp {
+private fun rememberFullCoursePeriodHeight(courses: List<ScheduleCourseUi>, columnWidth: Int, weekNameSp: Int, shortRows: Boolean, minimum: Dp): Dp {
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer(cacheSize = 128)
     val base = androidx.compose.material3.LocalTextStyle.current.merge(MaterialTheme.typography.labelSmall)
-    return remember(courses, columnWidth, weekNameSp, minimum, density, measurer, base) {
+    return remember(courses, columnWidth, weekNameSp, shortRows, minimum, density, measurer, base) {
         with(density) {
             val textWidth = (columnWidth - 2 * 1.dp.roundToPx() - 5.dp.roundToPx() - 2.dp.roundToPx() - 2).coerceAtLeast(1)
             var height = minimum.toPx()
             courses.forEach { course ->
                 val duration = (course.endPeriod - course.startPeriod + 1).coerceAtLeast(1)
                 val name = measurer.measure(course.name, courseNameStyle(base, weekNameSp), constraints = Constraints(maxWidth = textWidth)).size.height
-                val metadata = courseLocationStyle(base, duration)
+                val metadata = courseLocationStyle(base, duration, shortRows)
                 val teacher = measurer.measure(course.teacher.ifBlank { "教师待定" }, metadata, constraints = Constraints(maxWidth = textWidth)).size.height
                 val room = if (course.location.isBlank()) 0 else measurer.measure(course.location, metadata,
                     constraints = Constraints(maxWidth = textWidth)).size.height
                 // Keep the optional status lane allocated, including on minute ticks.
-                val required = name + teacher + room + 25.dp.toPx()
+                val required = name + teacher + room + (if (shortRows) (if (duration == 1) 9.dp else 20.dp) else 25.dp).toPx()
                 height = maxOf(height, kotlin.math.ceil(required / duration))
             }
             kotlin.math.ceil(height).toDp()
@@ -562,6 +565,7 @@ fun TimetableLayout(
     periodHeight: Dp = SchedulePeriodHeight,
     modifier: Modifier = Modifier,
     dayCount: Int = 7,
+    shortRows: Boolean = false,
     weekNameSp: Int = 11,
     /** ISO days in display order; column 0 is the first day of the teaching week. */
     dayOrder: List<Int> = (1..7).toList(),
@@ -587,7 +591,7 @@ fun TimetableLayout(
         modifier = modifier.fillMaxSize(),
         content = {
             entries.forEach { entry ->
-                androidx.compose.runtime.key(entry.display.id + entry.display.occurrenceDate.orEmpty() + entry.display.startPeriod) { CourseCard(course = entry.display, weekNameSp = weekNameSp, onClick = {
+                androidx.compose.runtime.key(entry.display.id + entry.display.occurrenceDate.orEmpty() + entry.display.startPeriod) { CourseCard(course = entry.display, shortRows = shortRows, weekNameSp = weekNameSp, onClick = {
                     if (entry.courses.size == 1) onCourseClick(entry.courses.first()) else selectedGroup = entry.courses
                 }, onLongClick = {
                     if (entry.courses.size == 1) onCourseLongClick(entry.courses.first()) else selectedGroup = entry.courses
@@ -649,7 +653,7 @@ private fun timetableEntries(courses: List<ScheduleCourseUi>): List<TimetableEnt
 }
 
 @Composable
-fun CourseCard(course: ScheduleCourseUi, weekNameSp: Int = 11, onLongClick: () -> Unit = {}, onClick: () -> Unit) {
+fun CourseCard(course: ScheduleCourseUi, shortRows: Boolean = false, weekNameSp: Int = 11, onLongClick: () -> Unit = {}, onClick: () -> Unit) {
     val darkCard = cn.bg7qvu.sdutplus.ui.system.rememberGlassDarkTheme()
     val focusRequester = remember { FocusRequester() }
     val focusRegistry = LocalScheduleFocus.current
@@ -741,7 +745,7 @@ fun CourseCard(course: ScheduleCourseUi, weekNameSp: Int = 11, onLongClick: () -
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(start = 5.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(if (shortRows) 1.dp else 3.dp)
             ) {
                 Text(
                     text = course.name,
@@ -753,14 +757,14 @@ fun CourseCard(course: ScheduleCourseUi, weekNameSp: Int = 11, onLongClick: () -
 
                 Text(course.teacher.ifBlank { "教师待定" },
                     Modifier.fillMaxWidth().testTag("schedule-teacher-${course.id}"),
-                    style = courseLocationStyle(MaterialTheme.typography.labelSmall, duration),
+                    style = courseLocationStyle(MaterialTheme.typography.labelSmall, duration, shortRows),
                     color = MaterialTheme.colorScheme.onSurfaceVariant, softWrap = true)
 
                 if (displayLocation.isNotBlank()) {
                     Text(
                         text = displayLocation,
                         modifier = Modifier.fillMaxWidth().testTag("schedule-location-${course.id}"),
-                        style = courseLocationStyle(MaterialTheme.typography.labelSmall, duration),
+                        style = courseLocationStyle(MaterialTheme.typography.labelSmall, duration, shortRows),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         softWrap = true
                     )
