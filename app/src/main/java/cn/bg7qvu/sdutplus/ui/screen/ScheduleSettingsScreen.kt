@@ -248,10 +248,22 @@ fun ScheduleSettingsScreen(
                                     if (displayPreferences.stripSwipesWeeks) 1 else 0,
                                     { onDisplayPreferences(displayPreferences.copy(stripSwipesWeeks = it == 1)) }, Modifier.width(104.dp))
                             })
-                            InsetGroupedRow(title = "显示密度", subtitle = "名称和地点仍可完整查看", showDivider = false, trailing = {
+                            InsetGroupedRow(title = "显示密度", subtitle = "名称和地点仍可完整查看", trailing = {
                                 cn.bg7qvu.sdutplus.ui.system.SystemPicker(listOf("标准", "紧凑"),
                                     if (displayPreferences.compact) 1 else 0,
                                     { onDisplayPreferences(displayPreferences.copy(compact = it == 1)) }, Modifier.width(104.dp))
+                            })
+                            val sizes = cn.bg7qvu.sdutplus.schedule.ScheduleDisplayPreferences.sizes
+                            InsetGroupedRow(title = "周视图课程名称", subtitle = "字号", trailing = {
+                                cn.bg7qvu.sdutplus.ui.system.SystemPicker(sizes.map { "$it sp" },
+                                    sizes.indexOf(displayPreferences.weekNameSp),
+                                    { onDisplayPreferences(displayPreferences.copy(weekNameSp = sizes[it])) }, Modifier.width(104.dp))
+                            })
+                            val heights = cn.bg7qvu.sdutplus.schedule.ScheduleDisplayPreferences.heights
+                            InsetGroupedRow(title = "周视图时间轴高度", subtitle = "每节最低高度，内容较多时自动增高", showDivider = false, trailing = {
+                                cn.bg7qvu.sdutplus.ui.system.SystemPicker(heights.map { if (it == 0) "自动" else "$it dp" },
+                                    heights.indexOf(displayPreferences.weekPeriodDp),
+                                    { onDisplayPreferences(displayPreferences.copy(weekPeriodDp = heights[it])) }, Modifier.width(104.dp))
                             })
                         }
                     }

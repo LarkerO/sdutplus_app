@@ -160,8 +160,7 @@ class ScheduleAdaptationDeviceTest {
                 assertFalse("Location clipped at $w/$f/$landscape: ${course.location}; size=${result.size}, " +
                     "widthOverflow=${result.didOverflowWidth}, heightOverflow=${result.didOverflowHeight}, " +
                     "paragraph=${result.multiParagraph.width}x${result.multiParagraph.height}, label=${result.layoutInput.text}, constraints=${result.layoutInput.constraints}", result.hasVisualOverflow)
-                val room = requireNotNull(cn.bg7qvu.sdutplus.schedule.ScheduleLocation.room(course.location))
-                assertTrue("Room number was lost", result.layoutInput.text.text.endsWith(room))
+                assertEquals(course.location, result.layoutInput.text.text)
                 assertEquals(result.layoutInput.text.length, result.getLineEnd(result.lineCount - 1))
                 assertFalse(result.isLineEllipsized(result.lineCount - 1))
             }

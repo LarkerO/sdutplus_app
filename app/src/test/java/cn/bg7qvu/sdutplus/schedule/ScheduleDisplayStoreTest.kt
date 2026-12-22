@@ -14,6 +14,17 @@ class ScheduleDisplayStoreTest {
         assertEquals(ScheduleDisplayPreferences(true, false, true), ScheduleDisplayStore(prefs, "fresh-launch").read("a"))
         assertEquals(ScheduleDisplayPreferences(), store.read("b"))
     }
+    @Test fun weekGeometrySurvivesRestartAndRejectsInvalidValues() {
+        val prefs = MemoryPreferences()
+        val store = ScheduleDisplayStore(prefs)
+        val custom = ScheduleDisplayPreferences(weekNameSp = 14, weekPeriodDp = 120)
+        store.write("a", custom)
+        assertEquals(custom, ScheduleDisplayStore(prefs).read("a"))
+        assertEquals(ScheduleDisplayPreferences(), store.read("b"))
+        store.write("a", custom.copy(weekNameSp = 0, weekPeriodDp = -1))
+        assertEquals(ScheduleDisplayPreferences(), store.read("a"))
+    }
+
     @Test fun dateStripSwipeModeLastsAcrossSessionsAndStaysAccountScoped() {
         val prefs = MemoryPreferences()
         val store = ScheduleDisplayStore(prefs, "session-a")

@@ -307,6 +307,7 @@ private fun SchedulePages(
         } else ScheduleGrid(displayed, week, times, periodCount, onCourse, scrollState = scroll,
             topInset = topInset, showWeekend = preferences.showWeekend, dayOrder = dayOrder,
             beforeGrid = { ScheduleExamCards(week) },
+            weekNameSp = preferences.weekNameSp, weekPeriodDp = preferences.weekPeriodDp,
             compact = preferences.compact, onCourseLongClick = onLongClick,
             studyBlocks = studyBlocks, onStudyClick = onStudyClick)
     }

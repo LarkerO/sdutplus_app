@@ -4,20 +4,29 @@ import android.content.SharedPreferences
 import org.json.JSONObject
 
 data class ScheduleDisplayPreferences(val dayView: Boolean = true, val showWeekend: Boolean = true,
-    val compact: Boolean = false, val stripSwipesWeeks: Boolean = false)
+    val compact: Boolean = false, val stripSwipesWeeks: Boolean = false,
+    val weekNameSp: Int = 11, val weekPeriodDp: Int = 0) {
+    companion object {
+        val sizes = (9..15).toList()
+        val heights = listOf(0, 72, 84, 96, 108, 120, 140, 160, 180, 200)
+    }
+}
 data class ScheduleViewPosition(val week: Int, val day: Int, val weekScroll: Int, val dayScroll: Int, val calendar: String)
 
-/** Only density/weekend/date-strip gesture are lasting preferences. A saved Activity session owns date, view and scroll. */
+/** Display settings persist per account. A saved Activity session owns date, view and scroll. */
 class ScheduleDisplayStore(private val prefs: SharedPreferences, private val session: String = "") {
     fun read(account: String) = ScheduleDisplayPreferences(
         if (session.isNotBlank() && prefs.getString("viewSession:$account", null) == session) prefs.getBoolean("day:$account", true) else true,
         prefs.getBoolean("weekend:$account", true), prefs.getBoolean("compact:$account", false),
         // Default keeps the historic behaviour: dragging the date strip walks the days of the shown week.
-        prefs.getBoolean("stripWeeks:$account", false))
+        prefs.getBoolean("stripWeeks:$account", false),
+        prefs.getInt("weekNameSp:$account", 11).takeIf { it in ScheduleDisplayPreferences.sizes } ?: 11,
+        prefs.getInt("weekPeriodDp:$account", 0).takeIf { it in ScheduleDisplayPreferences.heights } ?: 0)
     fun write(account: String, value: ScheduleDisplayPreferences) {
         if (account.isBlank()) return
         prefs.edit().putString("viewSession:$account", session).putBoolean("day:$account", value.dayView).putBoolean("weekend:$account", value.showWeekend)
-            .putBoolean("compact:$account", value.compact).putBoolean("stripWeeks:$account", value.stripSwipesWeeks).apply()
+            .putBoolean("compact:$account", value.compact).putBoolean("stripWeeks:$account", value.stripSwipesWeeks)
+            .putInt("weekNameSp:$account", value.weekNameSp).putInt("weekPeriodDp:$account", value.weekPeriodDp).apply()
     }
     fun position(account: String, term: String): ScheduleViewPosition? = runCatching {
         val data = JSONObject(prefs.getString("position:$account|$term", null) ?: return null)

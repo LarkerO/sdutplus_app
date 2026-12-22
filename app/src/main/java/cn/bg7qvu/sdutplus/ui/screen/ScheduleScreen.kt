@@ -228,6 +228,8 @@ fun ScheduleGrid(
     /** ISO days in display order; the first entry is the leftmost timetable column. */
     dayOrder: List<Int> = (1..7).toList(),
     compact: Boolean = false,
+    weekNameSp: Int = 11,
+    weekPeriodDp: Int = 0,
     beforeGrid: @Composable () -> Unit = {},
     onCourseLongClick: (ScheduleCourseUi) -> Unit = {},
     studyBlocks: List<ScheduleStudyBlock> = emptyList(),
@@ -251,8 +253,8 @@ fun ScheduleGrid(
     }
     // Measure the whole timetable, not just this week's cards. Paging and live
     // status changes keep one geometry while names and teachers remain complete.
-    val periodHeight = rememberFullCoursePeriodHeight(courses, columnWidth,
-        maxOf(schedulePeriodHeight() * if (compact) 0.85f else 1f,
+    val periodHeight = rememberFullCoursePeriodHeight(courses, columnWidth, weekNameSp,
+        if (weekPeriodDp > 0) maxOf(weekPeriodDp.dp, 70.dp * density.fontScale) else maxOf(schedulePeriodHeight() * if (compact) 0.85f else 1f,
             (if (compact) 70.dp else 76.dp) * density.fontScale.coerceAtLeast(1f)))
     val anchor = remember(scrollState) { GridScrollAnchor() }
     val periodPixels = with(density) { periodHeight.toPx() }
@@ -403,6 +405,7 @@ fun ScheduleGrid(
                         courses = visibleCourses,
                         periodCount = periodCount,
                         periodHeight = periodHeight,
+                        weekNameSp = weekNameSp,
                         dayCount = days,
                         dayOrder = columns,
                         periodTimes = periodTimes,
@@ -456,10 +459,10 @@ fun ScheduleGrid(
     }
 }
 
-private fun courseNameStyle(base: TextStyle, duration: Int): TextStyle = base.copy(
+private fun courseNameStyle(base: TextStyle, size: Int): TextStyle = base.copy(
     fontWeight = FontWeight.Bold,
-    fontSize = when (duration) { 1 -> 10.5.sp; 2 -> 11.sp; else -> 11.5.sp },
-    lineHeight = when (duration) { 1 -> 12.sp; 2 -> 12.5.sp; else -> 13.sp },
+    fontSize = size.sp,
+    lineHeight = (size + 1.5).sp,
     letterSpacing = (-0.2).sp
 )
 
@@ -477,20 +480,21 @@ private class GridScrollAnchor {
 }
 
 @Composable
-private fun rememberFullCoursePeriodHeight(courses: List<ScheduleCourseUi>, columnWidth: Int, minimum: Dp): Dp {
+private fun rememberFullCoursePeriodHeight(courses: List<ScheduleCourseUi>, columnWidth: Int, weekNameSp: Int, minimum: Dp): Dp {
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer(cacheSize = 128)
     val base = androidx.compose.material3.LocalTextStyle.current.merge(MaterialTheme.typography.labelSmall)
-    return remember(courses, columnWidth, minimum, density, measurer, base) {
+    return remember(courses, columnWidth, weekNameSp, minimum, density, measurer, base) {
         with(density) {
             val textWidth = (columnWidth - 2 * 1.dp.roundToPx() - 5.dp.roundToPx() - 2.dp.roundToPx() - 2).coerceAtLeast(1)
             var height = minimum.toPx()
             courses.forEach { course ->
                 val duration = (course.endPeriod - course.startPeriod + 1).coerceAtLeast(1)
-                val name = measurer.measure(course.name, courseNameStyle(base, duration), constraints = Constraints(maxWidth = textWidth)).size.height
+                val name = measurer.measure(course.name, courseNameStyle(base, weekNameSp), constraints = Constraints(maxWidth = textWidth)).size.height
                 val metadata = courseLocationStyle(base, duration)
                 val teacher = measurer.measure(course.teacher.ifBlank { "教师待定" }, metadata, constraints = Constraints(maxWidth = textWidth)).size.height
-                val room = measurer.measure("教室\nA1208", metadata).size.height
+                val room = if (course.location.isBlank()) 0 else measurer.measure(course.location, metadata,
+                    constraints = Constraints(maxWidth = textWidth)).size.height
                 // Keep the optional status lane allocated, including on minute ticks.
                 val required = name + teacher + room + 25.dp.toPx()
                 height = maxOf(height, kotlin.math.ceil(required / duration))
@@ -558,6 +562,7 @@ fun TimetableLayout(
     periodHeight: Dp = SchedulePeriodHeight,
     modifier: Modifier = Modifier,
     dayCount: Int = 7,
+    weekNameSp: Int = 11,
     /** ISO days in display order; column 0 is the first day of the teaching week. */
     dayOrder: List<Int> = (1..7).toList(),
     periodTimes: List<PeriodTimeUi> = emptyList(),
@@ -582,7 +587,7 @@ fun TimetableLayout(
         modifier = modifier.fillMaxSize(),
         content = {
             entries.forEach { entry ->
-                androidx.compose.runtime.key(entry.display.id + entry.display.occurrenceDate.orEmpty() + entry.display.startPeriod) { CourseCard(course = entry.display, onClick = {
+                androidx.compose.runtime.key(entry.display.id + entry.display.occurrenceDate.orEmpty() + entry.display.startPeriod) { CourseCard(course = entry.display, weekNameSp = weekNameSp, onClick = {
                     if (entry.courses.size == 1) onCourseClick(entry.courses.first()) else selectedGroup = entry.courses
                 }, onLongClick = {
                     if (entry.courses.size == 1) onCourseLongClick(entry.courses.first()) else selectedGroup = entry.courses
@@ -644,7 +649,7 @@ private fun timetableEntries(courses: List<ScheduleCourseUi>): List<TimetableEnt
 }
 
 @Composable
-fun CourseCard(course: ScheduleCourseUi, onLongClick: () -> Unit = {}, onClick: () -> Unit) {
+fun CourseCard(course: ScheduleCourseUi, weekNameSp: Int = 11, onLongClick: () -> Unit = {}, onClick: () -> Unit) {
     val darkCard = cn.bg7qvu.sdutplus.ui.system.rememberGlassDarkTheme()
     val focusRequester = remember { FocusRequester() }
     val focusRegistry = LocalScheduleFocus.current
@@ -659,7 +664,7 @@ fun CourseCard(course: ScheduleCourseUi, onLongClick: () -> Unit = {}, onClick: 
     val containerColor = scheduleCardColor(course.color, if (course.isCurrent) 0.20f else 0.10f)
     val accentColor = course.color.copy(alpha = 0.85f)
 
-    val displayLocation = cn.bg7qvu.sdutplus.schedule.ScheduleLocation.compact(course.location)
+    val displayLocation = course.location
 
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -741,7 +746,7 @@ fun CourseCard(course: ScheduleCourseUi, onLongClick: () -> Unit = {}, onClick: 
                 Text(
                     text = course.name,
                     modifier = Modifier.fillMaxWidth().testTag("schedule-name-${course.id}"),
-                    style = courseNameStyle(MaterialTheme.typography.labelSmall, duration),
+                    style = courseNameStyle(MaterialTheme.typography.labelSmall, weekNameSp),
                     color = MaterialTheme.colorScheme.onSurface,
                     softWrap = true,
                 )
@@ -752,38 +757,13 @@ fun CourseCard(course: ScheduleCourseUi, onLongClick: () -> Unit = {}, onClick: 
                     color = MaterialTheme.colorScheme.onSurfaceVariant, softWrap = true)
 
                 if (displayLocation.isNotBlank()) {
-                    BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-                    val baseStyle = courseLocationStyle(MaterialTheme.typography.labelSmall, duration)
-                    val room = cn.bg7qvu.sdutplus.schedule.ScheduleLocation.room(course.location).orEmpty()
-                    val density = LocalDensity.current
-                    // Leave a pixel rounding margin, and remeasure after scaling: modern
-                    // Android font scaling is nonlinear, so a width ratio alone can wrap the room.
-                    val availableWidth = (constraints.maxWidth - 2).coerceAtLeast(1).toFloat()
-                    val locationStyle = remember(room, baseStyle, availableWidth, density) {
-                        val roomWidth = measurer.measure(room, baseStyle, softWrap = false).size.width
-                        var fitted = baseStyle.copy(fontSize = baseStyle.fontSize * minOf(1f, availableWidth / roomWidth.coerceAtLeast(1)))
-                        repeat(8) {
-                            if (measurer.measure(room, fitted, softWrap = false).size.width <= availableWidth) return@remember fitted
-                            fitted = fitted.copy(fontSize = fitted.fontSize * 0.92f)
-                        }
-                        fitted
-                    }
-                    val label = remember(displayLocation, availableWidth, locationStyle, density) {
-                        cn.bg7qvu.sdutplus.schedule.ScheduleLocation.fit(course.location, availableWidth, 2) {
-                            measurer.measure(it, locationStyle, softWrap = false).size.width.toFloat()
-                        }
-                    }
                     Text(
-                        text = label,
+                        text = displayLocation,
                         modifier = Modifier.fillMaxWidth().testTag("schedule-location-${course.id}"),
-                        style = locationStyle,
+                        style = courseLocationStyle(MaterialTheme.typography.labelSmall, duration),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                         softWrap = true
                     )
-                    }
                 }
                 // A status symbol must not reserve a column beside every line of a long address.
                 if (duration > 1 && course.hasCardStatus()) cn.bg7qvu.sdutplus.ui.system.AnimatedLineIcon(
