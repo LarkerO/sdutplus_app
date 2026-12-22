@@ -22,8 +22,6 @@ internal object LearningProfiles {
         prefs(context).edit().putBoolean("old:$it", true).apply()
     }
 
-    fun sports(context: Context, account: String) = get(context, AcademicDataScope.accountPrefix(account) + "sports")
-
     fun clearSports(context: Context, account: String) = retire(context, AcademicDataScope.accountPrefix(account) + "sports")
 
     fun energy(context: Context, account: String) = get(context, AcademicDataScope.accountPrefix(account) + "energy")

@@ -1,9 +1,8 @@
 async function syncSports(id) {
-    if (!['https://tcenter.sdut.edu.cn', 'http://tcenter.sdut.edu.cn'].includes(location.origin)) return
+    if (location.origin !== 'http://tcenter.sdut.edu.cn') return
     const send = data => window.sdutSports.postMessage(JSON.stringify({ id, ...data }))
     const token = localStorage.getItem('token')
     const studentId = localStorage.getItem('studentId')
-    const creatorId = localStorage.getItem('userId')
     if (!token || !studentId || /#\/(login|islogin|wxLogin)/i.test(location.hash)) return send({ login: true })
     const login = new Error('login')
     const today = new Date(Date.now() + 8 * 3600000).toISOString()
@@ -20,11 +19,10 @@ async function syncSports(id) {
         if (!Array.isArray(value)) throw Error()
         return value
     }
-    async function api(path, body) {
+    async function api(path) {
         const response = await fetch('/api/' + path, {
-            method: body ? 'POST' : 'GET', redirect: 'error', mode: 'same-origin',
-            headers: { Authorization: token, 'Content-Type': 'application/json' },
-            body: JSON.stringify(body)
+            method: 'GET', redirect: 'error', mode: 'same-origin',
+            headers: { Authorization: token, 'Content-Type': 'application/json' }
         })
         if (response.status === 401) throw login
         const data = await response.json()
@@ -68,36 +66,6 @@ async function syncSports(id) {
             ...(score.scoreList || []).map(x => field(x.projectName) + ' · 成绩 ' + field(x.score1) + ' · 得分 ' + field(x.score2))
         ].filter(Boolean).join('\n')
     }
-    async function runs() {
-        if (!creatorId) throw Error()
-        const post = (path, params) => api('exercise/score/' + path, params)
-        const tasks = list((await post('exerciseTask-list', { studentId, creatorId })).result)
-        const lines = []
-        for (const task of tasks) {
-            const base = { taskId: task.id, schoolId: task.schoolId }
-            const items = list((await post('tiyuTask-list', { ...base, creatorId })).result)
-            for (const item of items) {
-                const title = [task.name, item.type].filter(Boolean).join(' · ')
-                try {
-                    const data = await post('tiyuCourse-detail-list', { ...base, tiyuId: item.id })
-                    const weeks = list(data.result[0].weekList)
-                    if (!weeks.length) throw Error()
-                    const index = (data.weekTimeMap || []).findIndex(t => t && date(t.start) && date(t.end) &&
-                        date(t.start) <= day && day <= date(t.end))
-                    const current = weeks[index]
-                    const ok = w => w && String(w.completeCode) === 'true'
-                    const status = ok(current) ? '本周已达标' : current && String(current.completeCode) === 'false'
-                        ? '本周未达标' : '暂无本周数据'
-                    lines.push([title, status, current && current.cut != null ? String(current.cut) : '',
-                        '累计达标 ' + weeks.filter(ok).length + ' 周'].filter(Boolean).join(' · '))
-                } catch (error) {
-                    if (error === login) throw error
-                    lines.push(title + ' · 暂无明细，请在官网核对')
-                }
-            }
-        }
-        return lines.join('\n') || '暂无跑步项目，请在官网核对锻炼任务。'
-    }
     async function read(fn, name) {
         try { return await fn() } catch (error) {
             if (error === login) throw error
@@ -105,8 +73,8 @@ async function syncSports(id) {
         }
     }
     try {
-        const [a, b, c] = await Promise.all([read(booking, '预约'), read(scores, '成绩'), read(runs, '跑步')])
+        const [a, b] = await Promise.all([read(booking, '预约'), read(scores, '成绩')])
         if (localStorage.getItem('studentId') !== studentId || localStorage.getItem('token') !== token) throw login
-        send({ booking: a, scores: b, runs: c, time: '同步于 ' + day + ' ' + today.slice(11, 16) + '（北京时间）' })
+        send({ booking: a, scores: b, time: '同步于 ' + day + ' ' + today.slice(11, 16) + '（北京时间）' })
     } catch (error) { send({ login: error === login }) }
 }

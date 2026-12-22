@@ -56,12 +56,11 @@ class SdutStudyTest {
         assertEquals("2026-08-31", SdutCalendar.firstMonday("2026-2027-1"))
     }
 
-    @Test fun sportsOriginRequiresExplicitHttpChoice() {
-        assertTrue(sportsUrl("https://tcenter.sdut.edu.cn/#/login"))
-        assertFalse(sportsUrl("https://tcenter.sdut.edu.cn.example.org/"))
-        assertFalse(sportsUrl("https://tcenter.sdut.edu.cn:8080/"))
-        assertFalse(sportsUrl("http://tcenter.sdut.edu.cn/"))
-        assertTrue(sportsUrl("http://tcenter.sdut.edu.cn/", "http://tcenter.sdut.edu.cn"))
+    @Test fun sportsOriginOnlyAllowsOfficialHttpEntry() {
+        assertTrue(sportsUrl("http://tcenter.sdut.edu.cn/#/login"))
+        assertFalse(sportsUrl("http://tcenter.sdut.edu.cn.example.org/"))
+        assertFalse(sportsUrl("http://tcenter.sdut.edu.cn:8080/"))
+        assertFalse(sportsUrl("https://tcenter.sdut.edu.cn/"))
     }
 
     @Test fun personalScheduleUsesCorrectMenuAndTerm() = runBlocking {

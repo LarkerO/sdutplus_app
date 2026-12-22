@@ -17,7 +17,6 @@ import kotlinx.coroutines.delay
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
 
-private const val SPORTS = "https://tcenter.sdut.edu.cn"
 private const val HTTP_SPORTS = "http://tcenter.sdut.edu.cn"
 private const val SEATS = "https://office.chaoxing.com/front/third/apps/seatengine/index?fidEnc=662514d9982309a8&mappId=18426542" +
     "&appId=bf2f47cca8e048fbb244678786f6b15b&appKey=78iK663Lvh1zApik&seatId=3126"
@@ -28,11 +27,11 @@ internal class SportsState {
 internal val LocalSports = compositionLocalOf { SportsState() }
 
 @Composable
-internal fun SportsSummary(running: Boolean) {
+internal fun SportsSummary() {
     val report = LocalSports.current.report ?: return
     SystemCard(Modifier.fillMaxWidth()) {
-        Text(if (running) "课外锻炼" else "体测成绩 · 不计入绩点", style = MaterialTheme.typography.titleMedium)
-        Text(report.getString(if (running) "runs" else "scores"), style = MaterialTheme.typography.bodyMedium)
+        Text("体测成绩", style = MaterialTheme.typography.titleMedium)
+        Text(report.getString("scores"), style = MaterialTheme.typography.bodyMedium)
         Text(report.getString("time"), style = MaterialTheme.typography.bodySmall)
     }
 }
@@ -60,8 +59,6 @@ internal fun CampusServices(account: String) {
                 InsetGroupedSection(header = "智慧体育") {
                     InsetGroupedRow("体测预约与改约", subtitle = "HTTP 未加密 · 登录官网后点击同步",
                         onClick = { portal = HTTP_SPORTS })
-                    InsetGroupedRow("使用 HTTPS 访问", subtitle = "加密连接 · 需平台支持",
-                        onClick = { portal = SPORTS })
                     InsetGroupedRow("清除体育登录与数据", showDivider = false, onClick = { clear = true })
                 }
             }
@@ -71,8 +68,7 @@ internal fun CampusServices(account: String) {
                     Text(data.getString("booking"))
                     Text(data.getString("time"), style = MaterialTheme.typography.bodySmall)
                 } }
-                item { SportsSummary(false) }
-                item { SportsSummary(true) }
+                item { SportsSummary() }
             }
         }
     }
@@ -85,15 +81,15 @@ internal fun CampusServices(account: String) {
     portal?.let { ServicePortal(account, it) { portal = null } }
 }
 
-internal fun sportsUrl(raw: String, origin: String = SPORTS) = raw.toHttpUrlOrNull()?.let {
-    it.port == (if (it.isHttps) 443 else 80) && "${it.scheme}://${it.host}" == origin && it.username.isEmpty() && it.password.isEmpty()
+internal fun sportsUrl(raw: String) = raw.toHttpUrlOrNull()?.let {
+    !it.isHttps && it.port == 80 && it.host == "tcenter.sdut.edu.cn" && it.username.isEmpty() && it.password.isEmpty()
 } == true
 
 @Composable
 private fun ServicePortal(account: String, site: String, dismiss: () -> Unit) {
     val pe = site != SEATS
     val temporary = site == HTTP_SPORTS
-    fun allowed(url: String) = if (pe) sportsUrl(url, site) else LearningSite.CX.accepts(url, true)
+    fun allowed(url: String) = if (pe) sportsUrl(url) else LearningSite.CX.accepts(url, true)
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) ||
         (pe && !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))) {
         SystemConfirmDialog("请更新系统 WebView", "当前版本无法隔离平台登录环境。", dismiss, dismiss, showCancel = false)
@@ -104,7 +100,7 @@ private fun ServicePortal(account: String, site: String, dismiss: () -> Unit) {
     val entry = if (pe) "$site/#/" else SEATS
     var view by remember { mutableStateOf<WebView?>(null) }
     var pending by remember { mutableStateOf<String?>(null) }
-    var hint by remember { mutableStateOf(if (pe) "请确认登录本人账号，再同步到成绩和待办。本次会话内显示。" else
+    var hint by remember { mutableStateOf(if (pe) "请确认登录本人账号，再同步预约和成绩。本次会话内显示。" else
         "请用学习通登录，在「我的预约」中查看记录或取消。登录后可点首页返回。") }
     LaunchedEffect(pending) {
         if (pending != null) {
@@ -139,7 +135,6 @@ private fun ServicePortal(account: String, site: String, dismiss: () -> Unit) {
                         view = this
                         LearningProfiles.clean(ctx)
                         WebViewCompat.setProfile(this, if (temporary) LearningProfiles.temporary(ctx)
-                            else if (pe) LearningProfiles.sports(ctx, account)
                             else LearningProfiles.get(ctx, account, LearningSite.CX))
                         settings.apply {
                             javaScriptEnabled = true
@@ -156,9 +151,7 @@ private fun ServicePortal(account: String, site: String, dismiss: () -> Unit) {
                                 return true
                             }
                             override fun onReceivedError(v: WebView, req: WebResourceRequest, error: WebResourceError) {
-                                if (req.isForMainFrame) hint = if (site == SPORTS)
-                                    "无法连接 HTTPS 官网，请检查校园网或返回查看其他入口。"
-                                else "官网加载失败，请检查网络后点击首页重试。"
+                                if (req.isForMainFrame) hint = "官网加载失败，请检查网络后点击首页重试。"
                             }
                         }
                         if (pe) WebViewCompat.addWebMessageListener(this, "sdutSports", setOf(site)) { sender, msg, origin, main, _ ->
@@ -173,7 +166,7 @@ private fun ServicePortal(account: String, site: String, dismiss: () -> Unit) {
                                     state.report = null
                                     "未登录或登录过期，请重新登录。"
                                 }
-                                listOf("booking", "scores", "runs", "time").all { data.opt(it) is String } -> {
+                                listOf("booking", "scores", "time").all { data.opt(it) is String } -> {
                                     state.report = data
                                     data.getString("booking") + "\n返回功能页查看全部同步结果。"
                                 }
