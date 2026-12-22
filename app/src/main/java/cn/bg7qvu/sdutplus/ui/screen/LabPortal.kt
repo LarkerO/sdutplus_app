@@ -32,7 +32,7 @@ internal fun labNavigationAllowed(url: String): Boolean = url.toHttpUrlOrNull()?
 } == true
 
 // Only forward schedule fields from the official page's own student timetable request.
-// Login forms, headers, cookies and storage are never read.
+// The school client handles authentication and signing. Only check login readiness in the page.
 private const val timetableObserver = """
 (() => {
   // The teaching module may run in a same-origin frame.
@@ -42,6 +42,7 @@ private const val timetableObserver = """
     try { const u = new URL(raw, location.href); return u.origin === location.origin && u.pathname === path; }
     catch (_) { return false; }
   };
+  let automatic = false, nextPage = null;
   const emit = (body, data) => {
     try {
       const q = JSON.parse(body), result = data.result;
@@ -60,7 +61,9 @@ private const val timetableObserver = """
       const query = {yearterm:q.yearterm,course_id:q.course_id || '',currpage:q.currpage,pagesize:q.pagesize};
       const total = Number(result.total) || Number(data.total) ||
         (list.length < +q.pagesize && +q.currpage === 1 ? list.length : -1);
-      sdutLabs.postMessage(JSON.stringify({query, total, rows}));
+      if (automatic && (!nextPage || !nextPage.matches(query))) return;
+      sdutLabs.postMessage(JSON.stringify({query, total, rows, automatic}));
+      if (automatic) nextPage.resolve({total, count: rows.length});
     } catch (_) { sdutLabs.postMessage('{}'); }
   };
   const proto = XMLHttpRequest.prototype, open = proto.open, send = proto.send, targets = new WeakSet();
@@ -85,6 +88,55 @@ private const val timetableObserver = """
     }).catch(() => {});
     return result;
   };
+  if (window !== window.top || !window.setInterval) return;
+  const term = __TERM__;
+  const notify = state => sdutLabs.postMessage(JSON.stringify({state}));
+  // COMMON and TEACH use the same request client. Its interceptor adds the /teach prefix.
+  function schoolClient() {
+    const chunks = window.webpackJsonp;
+    if (!chunks || chunks.push === Array.prototype.push) return;
+    let result;
+    const id = "sdutSchedule" + Date.now();
+    chunks.push([[id], {[id]: (_, exports, require) => {
+      if (require.m["3d29"]) result = require("3d29").a;
+    }}, [[id]]]);
+    return result;
+  }
+  async function sync(client, login) {
+    automatic = true;
+    let received = 0;
+    try {
+      for (let page = 1; page <= 1000; page++) {
+        if (sessionStorage.getItem("key1") !== login) throw Error();
+        notify("reading");
+        const data = {yearterm:term, course_id:"", currpage:page, pagesize:100};
+        let timer;
+        try {
+          const observed = new Promise((resolve, reject) => {
+            nextPage = {resolve, matches:q => q.yearterm === term && !q.course_id && +q.currpage === page && +q.pagesize === 100};
+            timer = setTimeout(reject, 20000);
+            Promise.resolve(client.request({method:"post", url:"/teach/stuTime/listStuTimePage", data})).catch(reject);
+          });
+          const batch = await observed;
+          received += batch.count;
+          if (received === batch.total) return;
+          if (!batch.count || batch.total > 1000 || received > batch.total) throw Error();
+        } finally { clearTimeout(timer); nextPage = null; }
+      }
+    } catch (_) { notify("failed"); }
+    finally { automatic = false; }
+  }
+  let attempts = 0;
+  const check = window.setInterval(() => {
+    const login = sessionStorage.getItem("key1");
+    if (!login || login === "null" || login === "undefined") return;
+    let client;
+    try { client = schoolClient(); } catch (_) {}
+    if ((!client || !client.request) && ++attempts < 15) return;
+    window.clearInterval(check);
+    if (client && client.request) sync(client, login);
+    else notify("failed");
+  }, 700);
 })();
 """
 
@@ -98,7 +150,7 @@ internal fun LabPortal(term: String, token: SessionToken, onDismiss: () -> Unit,
         return
     }
     var pending by remember { mutableStateOf<List<ScheduleCourseRecord>?>(null) }
-    var hint by remember { mutableStateOf("登录后打开学生实验课表，选择 $term 学期和全部课程。") }
+    var hint by remember { mutableStateOf("登录成功后自动读取 $term 全部实验课表。") }
     val profile = remember { "lab-" + UUID.randomUUID() }
     var pages by remember(term) { mutableStateOf(LabPages(term)) }
     var browser by remember { mutableStateOf<WebView?>(null) }
@@ -122,7 +174,7 @@ internal fun LabPortal(term: String, token: SessionToken, onDismiss: () -> Unit,
         val current = browser ?: return@LaunchedEffect
         if (!loading) return@LaunchedEffect
         kotlinx.coroutines.delay(12000)
-        if (loading) hint = "加载时间较长，请检查网络，或点「平台首页」切换入口。"
+        if (loading) hint = "加载时间较长，请检查网络，或点「首页」切换入口。"
     }
     GlassSubpage(onDismiss = onDismiss) { close ->
         GlassPageScaffold(title = "实验课表", onBack = close, actions = {
@@ -157,12 +209,12 @@ internal fun LabPortal(term: String, token: SessionToken, onDismiss: () -> Unit,
                             override fun onPageFinished(view: WebView, url: String) {
                                 if (view !== browser || view.url != url || !loading) return
                                 loading = false
-                                hint = "登录后打开学生实验课表，选择 $term 学期和全部课程。"
+                                hint = "登录成功后自动读取 $term 全部实验课表。"
                                 view.postDelayed({
                                     if (browser === view && view.url == url && !loading) {
                                         view.evaluateJavascript("!!(document.body && (document.body.innerText.trim() || document.querySelector('input,iframe,canvas,img')))", { result ->
                                             if (result == "false" && browser === view && view.url == url && !loading)
-                                                hint = "页面没有显示内容，请点上方统一认证重试或切换到平台首页。"
+                                                hint = "页面没有显示内容，请点上方登录重试或切换到首页。"
                                         })
                                     }
                                 }, 3500)
@@ -192,13 +244,29 @@ internal fun LabPortal(term: String, token: SessionToken, onDismiss: () -> Unit,
                             try {
                                 val data = requireNotNull(msg.data)
                                 require(data.length <= 524288)
-                                pending = pages.accept(JSONObject(data))
+                                val message = JSONObject(data)
+                                when (message.optString("state")) {
+                                    "reading" -> {
+                                        hint = "正在读取 $term 全部实验课表，第 ${pages.next} 页…"
+                                        return@addWebMessageListener
+                                    }
+                                    "failed" -> {
+                                        pages = LabPages(term)
+                                        hint = "自动读取失败，原课表已保留。请点登录重试，或打开学生实验课表手动查询。"
+                                        return@addWebMessageListener
+                                    }
+                                }
+                                pending = pages.accept(message)
+                                if (message.optBoolean("automatic")) {
+                                    if (pending != null) hint = "已读完全部实验课表，请核对后同步。"
+                                    return@addWebMessageListener
+                                }
                                 if (pending == null) hint = "请在实验课表中翻到第 ${pages.next} 页，读完全部页面后同步。"
                             } catch (_: Exception) {
                                 hint = "未取得完整课表。请选择 $term 学期、全部课程，从第一页重新查询。原课表已保留。"
                             }
                         }
-                        WebViewCompat.addDocumentStartJavaScript(this, timetableObserver, origins)
+                        WebViewCompat.addDocumentStartJavaScript(this, timetableObserver.replace("__TERM__", JSONObject.quote(term)), origins)
                     }
                 }, onRelease = { view ->
                     browser = null
