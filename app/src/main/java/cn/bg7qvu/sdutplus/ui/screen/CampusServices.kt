@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -55,29 +57,42 @@ internal fun CampusServices(account: String) {
     var clear by remember { mutableStateOf(false) }
     val sports = LocalSports.current
     val context = LocalContext.current
+    val tabs = listOf("体测", "校园跑", "宿舍", "图书馆")
+    var selected by rememberSaveable(account) { mutableIntStateOf(0) }
+    val lists = tabs.map { rememberLazyListState() }
     GlassPageScaffold("功能", subtitle = "校园服务") { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()).wrapContentWidth().widthIn(max = 680.dp),
-            contentPadding = PaddingValues(start = PagePadding, end = PagePadding,
-                top = 8.dp, bottom = padding.calculateBottomPadding() + 32.dp),
-            verticalArrangement = Arrangement.spacedBy(SectionSpacing)) {
-            if (sports.report != null) {
-                item { LocalSports.current.report?.let { SportsSection("体测预约", it, "booking") } }
-                item { SportsSummary() }
-            }
-            item {
-                InsetGroupedSection(header = "智慧体育") {
-                    InsetGroupedRow("体测预约与改约", subtitle = "HTTP 未加密 · 登录官网后点击同步",
-                        onClick = { portal = HTTP_SPORTS })
-                    InsetGroupedRow("清除体育登录与数据", showDivider = false, onClick = { clear = true })
+        Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())
+            .wrapContentWidth().widthIn(max = 680.dp).padding(horizontal = PagePadding)) {
+            LiquidSegmentedControl(tabs, selected, { selected = it }, Modifier.fillMaxWidth(),
+                refractLabels = false, stableLabelRefraction = true)
+            LazyColumn(Modifier.fillMaxSize(), state = lists[selected],
+                contentPadding = PaddingValues(top = SectionSpacing, bottom = padding.calculateBottomPadding() + 32.dp),
+                verticalArrangement = Arrangement.spacedBy(SectionSpacing)) {
+                when (selected) {
+                    0 -> {
+                        if (sports.report != null) {
+                            item { LocalSports.current.report?.let { SportsSection("体测预约", it, "booking") } }
+                            item { SportsSummary() }
+                        }
+                        item {
+                            InsetGroupedSection(header = "智慧体育") {
+                                InsetGroupedRow("体测预约与改约", subtitle = "HTTP 未加密 · 登录官网后点击同步",
+                                    onClick = { portal = HTTP_SPORTS })
+                                InsetGroupedRow("清除体育登录与数据", showDivider = false, onClick = { clear = true })
+                            }
+                        }
+                    }
+                    1 -> item { Text("校园跑") }
+                    2 -> item { Text("查寝记录") }
+                    3 -> item {
+                        InsetGroupedSection(header = "图书馆") {
+                            InsetGroupedRow("座位预约", subtitle = "使用学习通登录，在官网预约、查看记录或取消预约",
+                                showDivider = false, onClick = { portal = SEATS })
+                        }
+                        Text("没有权限？请在学习通检查绑定单位是否包含「山东理工大学图书馆」，绑定后重新登录。",
+                            Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+                    }
                 }
-            }
-            item {
-                InsetGroupedSection(header = "图书馆") {
-                    InsetGroupedRow("座位预约", subtitle = "使用学习通登录，在官网预约、查看记录或取消预约",
-                        showDivider = false, onClick = { portal = SEATS })
-                }
-                Text("没有权限？请在学习通检查绑定单位是否包含「山东理工大学图书馆」，绑定后重新登录。",
-                    Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
             }
         }
     }
