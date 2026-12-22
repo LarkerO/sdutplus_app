@@ -202,11 +202,12 @@ sealed class BottomNavItem(
     object Schedule : BottomNavItem(StartupPage.Schedule, AppSymbolSpec.Schedule)
     object Tasks : BottomNavItem(StartupPage.Tasks, AppSymbolSpec.Tasks)
     object Grades : BottomNavItem(StartupPage.Grades, AppSymbolSpec.Grades)
+    object Services : BottomNavItem(StartupPage.Services, AppSymbolSpec.Grab)
     object Settings : BottomNavItem(StartupPage.Settings, AppSymbolSpec.Settings)
     class Extension(route: String, label: String) : BottomNavItem(null, AppSymbolSpec.Courses, route, label)
 
     companion object {
-        val entries: List<BottomNavItem> get() = listOf(Schedule, Tasks, Grades, Settings)
+        val entries: List<BottomNavItem> get() = listOf(Schedule, Tasks, Grades, Services, Settings)
     }
 }
 
@@ -485,6 +486,7 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
             LocalModalBackdrop provides modalBackdrop,
             LocalAppOverlayBottomInset provides navBarContentInset,
             LocalDialogHost provides dialogHostState,
+            cn.bg7qvu.sdutplus.ui.screen.LocalSports provides remember(session.token) { cn.bg7qvu.sdutplus.ui.screen.SportsState() },
             LocalPageDataState provides pageData,
             LocalFloatingNotice provides tokenExpiredNotice,
             cn.bg7qvu.sdutplus.ui.system.LocalRequestSessionRecovery provides { expected ->
@@ -592,10 +594,8 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
                                     "app.schedule" -> cn.bg7qvu.sdutplus.ui.route.ScheduleRoute(isActive = selectedPage == route)
                                     "app.tasks" -> cn.bg7qvu.sdutplus.ui.screen.LearningEntry(tasksOnly = true)
                                     "app.grades" -> cn.bg7qvu.sdutplus.ui.route.GradesRoute(isActive = selectedPage == route)
+                                    "app.services" -> cn.bg7qvu.sdutplus.ui.screen.CampusServices(currentAccountStorageKey)
                                     "app.settings" -> cn.bg7qvu.sdutplus.ui.route.SettingsRoute(hasAccount = hasAccount)
-                                    "app.services" -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
-                                        cn.bg7qvu.sdutplus.academic.plugin.ExtensionCenterContent(onOpen = { openPage(it) })
-                                    }
                                     else -> Box(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = cn.bg7qvu.sdutplus.ui.system.LocalAppOverlayBottomInset.current)) {
                                         cn.bg7qvu.sdutplus.academic.plugin.PluginPageContent(route, onNavigate = { next, params -> pageParameters = pageParameters + (next to params.toString()); openPage(next) }, onBack = { backPage() }, params = org.json.JSONObject(pageParameters[route] ?: "{}"))
                                     }

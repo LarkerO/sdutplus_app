@@ -118,6 +118,7 @@ private fun LearningHub(token: SessionToken, data: Map<LearningSite, LearningDat
             contentPadding = PaddingValues(start = PagePadding, end = PagePadding,
                 top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 32.dp),
             verticalArrangement = Arrangement.spacedBy(SectionSpacing)) {
+            if (close == null) item { SportsSummary(running = true) }
             if (close != null) item {
                 SystemSegmentedControl(listOf("课程", "平台"), tab - 1, { tab = it + 1 })
             }

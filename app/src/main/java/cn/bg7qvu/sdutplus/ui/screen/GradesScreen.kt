@@ -464,6 +464,7 @@ private fun SemesterGradesContent(
     ) {
         item {
             Column(Modifier.moduleEntrance(1), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                SportsSummary(running = false)
                 SemesterSelector(
                     semesters = semesters, semesterLabels = semesterLabels,
                     currentSemester = currentSemester,

@@ -24,7 +24,7 @@ class PluginPageRegistry(initial: JSONObject = JSONObject(), private val persist
     @Synchronized fun page(id: String): PluginPage? = catalog[id]
     @Synchronized fun pinned(): List<String> {
         val desired = state.optJSONArray("pinned")?.let(PluginJson::strings) ?: defaults
-        if (desired == defaults - "app.tasks") return defaults
+        if (desired == defaults - "app.services" || desired == defaults - "app.services" - "app.tasks") return defaults
         val result = desired.filter { it in catalog }.distinct().take(5)
         return if (SETTINGS in result) result else result.take(4) + SETTINGS
     }
@@ -103,7 +103,7 @@ class PluginPageRegistry(initial: JSONObject = JSONObject(), private val persist
         const val SETTINGS = "app.settings"
         const val SERVICES = "app.services"
         const val SCHEDULE = "app.schedule"
-        val defaults = listOf(SCHEDULE, "app.tasks", "app.grades", SETTINGS)
-        val builtins = listOf(PluginPage(SCHEDULE, "课表"), PluginPage("app.tasks", "待办"), PluginPage("app.grades", "成绩"), PluginPage(SETTINGS, "设置"))
+        val defaults = listOf(SCHEDULE, "app.tasks", "app.grades", "app.services", SETTINGS)
+        val builtins = listOf(PluginPage(SCHEDULE, "课表"), PluginPage("app.tasks", "待办"), PluginPage("app.grades", "成绩"), PluginPage("app.services", "功能"), PluginPage(SETTINGS, "设置"))
     }
 }

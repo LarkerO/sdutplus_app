@@ -7,6 +7,7 @@ enum class StartupPage(val route: String, val label: String) {
     Schedule("schedule", "课表"),
     Tasks("tasks", "待办"),
     Grades("grades", "成绩"),
+    Services("services", "功能"),
     Settings("settings", "设置");
 
     companion object {

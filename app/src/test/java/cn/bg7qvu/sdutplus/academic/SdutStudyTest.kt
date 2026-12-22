@@ -1,6 +1,7 @@
 package cn.bg7qvu.sdutplus.academic
 
 import cn.bg7qvu.sdutplus.SdutPortal
+import cn.bg7qvu.sdutplus.ui.screen.sportsUrl
 import cn.bg7qvu.sdutplus.academic.plugin.PluginPageRegistry
 import cn.bg7qvu.sdutplus.schedule.ScheduleWeeks
 import cn.bg7qvu.sdutplus.schedule.SdutCalendar
@@ -46,11 +47,21 @@ class SdutStudyTest {
         assertFalse(SdutPortal.allowed("http://jw.sdut.edu.cn/"))
         assertFalse(SdutPortal.isAcademicPage("https://jw.sdut.edu.cn/jwglxt/xtgl/login_slogin.html"))
         assertTrue(SdutPortal.isHome("https://jw.sdut.edu.cn:443/jwglxt/xtgl/index_initMenu.html?xh=1"))
-        val tabs = listOf("app.schedule", "app.tasks", "app.grades", "app.settings")
+        val tabs = listOf("app.schedule", "app.tasks", "app.grades", "app.services", "app.settings")
         assertEquals(tabs, PluginPageRegistry().pinned())
-        val previous = org.json.JSONObject().put("pinned", org.json.JSONArray(tabs - "app.tasks"))
+        val four = org.json.JSONObject().put("pinned", org.json.JSONArray(tabs - "app.services"))
+        assertEquals(tabs, PluginPageRegistry(four).pinned())
+        val previous = org.json.JSONObject().put("pinned", org.json.JSONArray(tabs - "app.services" - "app.tasks"))
         assertEquals(tabs, PluginPageRegistry(previous).pinned())
         assertEquals("2026-08-31", SdutCalendar.firstMonday("2026-2027-1"))
+    }
+
+    @Test fun sportsOriginRequiresExplicitHttpChoice() {
+        assertTrue(sportsUrl("https://tcenter.sdut.edu.cn/#/login"))
+        assertFalse(sportsUrl("https://tcenter.sdut.edu.cn.example.org/"))
+        assertFalse(sportsUrl("https://tcenter.sdut.edu.cn:8080/"))
+        assertFalse(sportsUrl("http://tcenter.sdut.edu.cn/"))
+        assertTrue(sportsUrl("http://tcenter.sdut.edu.cn/", "http://tcenter.sdut.edu.cn"))
     }
 
     @Test fun personalScheduleUsesCorrectMenuAndTerm() = runBlocking {

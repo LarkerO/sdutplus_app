@@ -17,6 +17,15 @@ internal object LearningProfiles {
 
     fun get(context: Context, account: String, site: LearningSite) = get(context, key(account, site))
 
+    // Never reuse an HTTP session. Queue deletion even if Android kills the process.
+    fun temporary(context: Context): String = ("learning-" + UUID.randomUUID()).also {
+        prefs(context).edit().putBoolean("old:$it", true).apply()
+    }
+
+    fun sports(context: Context, account: String) = get(context, AcademicDataScope.accountPrefix(account) + "sports")
+
+    fun clearSports(context: Context, account: String) = retire(context, AcademicDataScope.accountPrefix(account) + "sports")
+
     fun energy(context: Context, account: String) = get(context, AcademicDataScope.accountPrefix(account) + "energy")
 
     @Synchronized
@@ -29,6 +38,7 @@ internal object LearningProfiles {
 
     @JvmStatic fun clear(context: Context, account: String) {
         retire(context, AcademicDataScope.accountPrefix(account) + "energy")
+        clearSports(context, account)
         LearningSite.entries.forEach { retire(context, account, it) }
     }
 
