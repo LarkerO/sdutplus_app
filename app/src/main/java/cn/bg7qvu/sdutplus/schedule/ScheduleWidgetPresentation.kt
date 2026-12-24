@@ -202,11 +202,20 @@ internal object ScheduleWidgetRenderer {
         val accentColor = if (dark) 0xFF88BFFF.toInt() else 0xFF0069D9.toInt()
         val scale = config.fontScale.coerceAtLeast(1f)
         if (style == ScheduleWidgetStyle.Timeline)
-            return timeline(context, state, width, height, scale, dark, primaryColor, secondaryColor, accentColor, appearance).also { applyAppearance(context, it, appearance, dark) }
+            return timeline(context, state, width, height, scale, dark, primaryColor, secondaryColor, accentColor, appearance).also {
+                applyAppearance(context, it, appearance, dark)
+                it.setOnClickPendingIntent(R.id.widget_surface, pending(context, state))
+            }
         if (style == ScheduleWidgetStyle.Countdown)
-            return countdown(context, state, width, height, scale, dark, primaryColor, secondaryColor, accentColor, appearance).also { applyAppearance(context, it, appearance, dark) }
+            return countdown(context, state, width, height, scale, dark, primaryColor, secondaryColor, accentColor, appearance).also {
+                applyAppearance(context, it, appearance, dark)
+                it.setOnClickPendingIntent(R.id.widget_surface, pending(context, state))
+            }
         if (style == ScheduleWidgetStyle.Grid)
-            return grid(context, state, width, height, scale, dark, primaryColor, secondaryColor, accentColor, appearance).also { applyAppearance(context, it, appearance, dark) }
+            return grid(context, state, width, height, scale, dark, primaryColor, secondaryColor, accentColor, appearance).also {
+                applyAppearance(context, it, appearance, dark)
+                it.setOnClickPendingIntent(R.id.widget_surface, pending(context, state))
+            }
         val views = RemoteViews(context.packageName, if (style == ScheduleWidgetStyle.Single) R.layout.schedule_widget_single else R.layout.schedule_widget)
         val shown = display(state, appearance)
         val two = style == ScheduleWidgetStyle.Double
@@ -302,6 +311,7 @@ internal object ScheduleWidgetRenderer {
         }
         val rootIntent = pending(context, state, if (style == ScheduleWidgetStyle.Single) shown.primary?.occurrence else null,
             if (shown.primary == null) state.action else ScheduleWidgetAction.Today)
+        views.setOnClickPendingIntent(R.id.widget_surface, pending(context, state))
         views.setOnClickPendingIntent(R.id.widget_root, rootIntent)
         views.setOnClickPendingIntent(R.id.widget_header, rootIntent)
         views.setOnClickPendingIntent(R.id.widget_course, if (style == ScheduleWidgetStyle.Single || separateTargets) pending(context, state, shown.primary?.occurrence) else rootIntent)
@@ -432,6 +442,7 @@ internal object ScheduleWidgetRenderer {
             .forEach { views.setTextColor(it, secondary) }
         listOf(R.id.widget_action, R.id.widget_time, R.id.widget_countdown).forEach { views.setTextColor(it, accent) }
         val rootIntent = pending(context, state, item?.occurrence)
+        views.setOnClickPendingIntent(R.id.widget_surface, pending(context, state))
         views.setOnClickPendingIntent(R.id.widget_root, rootIntent)
         views.setOnClickPendingIntent(R.id.widget_header, rootIntent)
         views.setOnClickPendingIntent(R.id.widget_course, rootIntent)

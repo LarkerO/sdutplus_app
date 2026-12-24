@@ -13,9 +13,9 @@ import kotlinx.coroutines.sync.Mutex
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class EnergyState(val meters: List<Meter> = emptyList(), val monitor: Boolean = false, val limit: Int = 10) {
+internal data class EnergyState(val meters: List<Meter> = emptyList(), val monitor: Boolean = false, val limit: Int = 10, val autoRefresh: Boolean = true) {
     val alerts get() = meters.filter { monitor && it.kwh < limit }.sortedBy { it.kwh }
-    val automatic get() = monitor && meters.isNotEmpty()
+    val automatic get() = autoRefresh && meters.isNotEmpty()
     fun put(meter: Meter) = copy(meters = meters.filterNot { it.choices == meter.choices } + meter)
 
     fun encode(): String {
@@ -26,7 +26,7 @@ internal data class EnergyState(val meters: List<Meter> = emptyList(), val monit
             rows.put(JSONObject().put("path", path).put("kwh", meter.kwh)
                 .put("updated", meter.updated).put("failed", meter.failed))
         }
-        return JSONObject().put("meters", rows).put("monitor", monitor).put("limit", limit).toString()
+        return JSONObject().put("meters", rows).put("monitor", monitor).put("limit", limit).put("autoRefresh", autoRefresh).toString()
     }
 
     companion object {
@@ -41,7 +41,7 @@ internal data class EnergyState(val meters: List<Meter> = emptyList(), val monit
                 }
                 Meter(path, row.getDouble("kwh"), row.getLong("updated"), row.getBoolean("failed"))
             }
-            return EnergyState(meters, data.getBoolean("monitor"), data.getInt("limit"))
+            return EnergyState(meters, data.getBoolean("monitor"), data.getInt("limit"), data.optBoolean("autoRefresh", true))
         }
     }
 }
@@ -70,13 +70,17 @@ internal object EnergyStore {
     }
 
     suspend fun refresh(c: Context, token: SessionToken, manual: Boolean): Boolean {
-        if (!lock.tryLock()) return false
+        if ((!manual && !campusNetworkAvailable(c)) || !lock.tryLock()) return false
         var loginRequired = false
         refreshing.value = true
         try {
             val account = token.accountStorageKey
             fun valid() = UserManager.getInstance().sessionState.isCurrent(token) &&
                 (manual || read(c, account).automatic)
+            val attemptKey = key(account) + "-attempt"
+            val storage = prefs(c)
+            if (!manual && System.currentTimeMillis() - storage.getLong(attemptKey, 0) in 0 until 3600000L) return false
+            if (valid() && read(c, account).meters.isNotEmpty()) storage.edit().putLong(attemptKey, System.currentTimeMillis()).apply()
             for (old in read(c, account).meters) {
                 if (!valid()) break
                 if (!manual && System.currentTimeMillis() - old.updated in 0 until 3600000L) continue

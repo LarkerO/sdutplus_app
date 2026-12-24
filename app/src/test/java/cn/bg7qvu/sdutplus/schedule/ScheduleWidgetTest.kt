@@ -50,6 +50,20 @@ class ScheduleWidgetTest {
         }
     }
 
+    @Test fun outerSurfaceOfEveryStyleOpensTheScheduleInAnActivityTask() {
+        val state = ScheduleWidgetState.from(snapshot(), now)
+        ScheduleWidgetStyle.entries.forEach { style ->
+            val root = ScheduleWidgetRenderer.views(context, state, 300, 200, style).apply(context, FrameLayout(context))
+            assertTrue(style.title, root.findViewById<View>(R.id.widget_surface).performClick())
+            val intent = requireNotNull(shadowOf(context as Application).nextStartedActivity)
+            assertEquals(cn.bg7qvu.sdutplus.MainActivity::class.java.name, intent.component?.className)
+            assertTrue(intent.flags and android.content.Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+            ScheduleWidgetNavigation.accept(intent)
+            assertEquals(ScheduleWidgetAction.Today, ScheduleWidgetNavigation.requested?.action)
+            assertTrue(ScheduleWidgetNavigation.requested!!.matches("a", "school"))
+        }
+    }
+
     @Test fun everyStyleShowsAnExamLabelInTheCourseName() {
         val data = snapshot().copy(courses = emptyList())
         val exam = cn.bg7qvu.sdutplus.ui.screen.ExamItemUi("数学", "2026-09-07 08:00-10:00", "B", "", "", "")

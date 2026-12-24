@@ -75,11 +75,18 @@ internal object LearningSync {
     }
 
     suspend fun run(c: Context, manual: Boolean) = withContext(Dispatchers.Main.immediate) {
-        if (!lock.tryLock()) return@withContext
+        if ((!manual && !campusNetworkAvailable(c)) || !lock.tryLock()) return@withContext
         running.value = true
         try {
             val user = UserManager.getInstance()
             val account = activeScheduleAccount() ?: return@withContext
+            val attempts = c.getSharedPreferences("learning_actions", Context.MODE_PRIVATE)
+            val attemptKey = AcademicDataScope.accountPrefix(account) + "learning-sync-attempt"
+            if (!manual) {
+                if (!LearningDeadlines.automatic(c, account)) return@withContext
+                if (System.currentTimeMillis() - attempts.getLong(attemptKey, 0) in 0 until 30 * 60000L) return@withContext
+            }
+            attempts.edit().putLong(attemptKey, System.currentTimeMillis()).apply()
             val token = user.sessionState.token
             val owner = AcademicDataScope.forSchool(account, user.currentSchool ?: return@withContext)
             fun valid() = user.sessionState.isCurrent(token) && (manual || LearningDeadlines.automatic(c, account))

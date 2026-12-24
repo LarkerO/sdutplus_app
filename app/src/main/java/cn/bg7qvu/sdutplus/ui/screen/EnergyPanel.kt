@@ -47,7 +47,12 @@ internal fun EnergyPanel(token: SessionToken, state: EnergyState) {
                 showDivider = false, onClick = ::refresh)
         }
         SystemPrimaryButton("添加宿舍", { adding = true }, Modifier.fillMaxWidth())
-        InsetGroupedSection(footer = "学校每小时更新一次。开启监控后，低于阈值的宿舍会出现在「全部」顶部。") {
+        InsetGroupedSection(footer = "自动刷新会在进入 App 时检查，并在后台约每小时查询一次；系统省电可能延迟。学校每小时更新一次。开启监控后，低于阈值的宿舍会出现在「全部」顶部。") {
+            InsetGroupedRow("自动刷新电量", trailing = {
+                LiquidSwitch(checked = state.autoRefresh, onCheckedChange = { enabled ->
+                    update { it.copy(autoRefresh = enabled) }
+                })
+            })
             InsetGroupedRow("监控低电量", trailing = {
                 LiquidSwitch(checked = state.monitor, onCheckedChange = { enabled ->
                     update { it.copy(monitor = enabled) }

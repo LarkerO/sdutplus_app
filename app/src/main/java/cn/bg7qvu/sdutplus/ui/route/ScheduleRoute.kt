@@ -461,9 +461,8 @@ fun ScheduleRoute(isActive: Boolean = true) {
     }
     var showWidgetPicker by rememberSaveable { mutableStateOf(false) }
     if (showWidgetPicker) cn.bg7qvu.sdutplus.ui.screen.ScheduleWidgetPicker { showWidgetPicker = false }
-    var labVersion by remember { mutableStateOf(0) }
-    var showLab by remember(session.token, resolvedTermId) { mutableStateOf(false) }
-    val labs = remember(routeAccountKey, resolvedTermId, labVersion, session.token) {
+    val labRevision = reminderScheduler.revision
+    val labs = remember(routeAccountKey, resolvedTermId, labRevision, session.token) {
         LabSchedule.read(context, routeAccountKey, resolvedTermId)
     }
     val displayCourses = remember(courses, labs) {
@@ -472,26 +471,6 @@ fun ScheduleRoute(isActive: Boolean = true) {
             originals[c.id]?.copy(weeks = c.weeks, details = c.details, teacher = c.teacher, location = c.location) ?:
                 ScheduleCourseUi(c.name, c.teacher, c.location, c.day, c.startPeriod, c.endPeriod, c.weeks,
                     courseColors[ScheduleIdentity.colorIndex(c.id, courseColors.size)], id = c.id, details = c.details)
-        }
-    }
-    if (showLab && isActive) {
-        val term = resolvedTermId
-        val token = session.token
-        cn.bg7qvu.sdutplus.ui.screen.LabPortal(term, token, { showLab = false }) { rows ->
-            val school = UserManager.getInstance().currentSchool ?: return@LabPortal
-            val owner = cn.bg7qvu.sdutplus.study.AcademicDataScope.forSchool(routeAccountKey, school)
-            scope.launch {
-                val saved = withContext(Dispatchers.IO) {
-                    cn.bg7qvu.sdutplus.study.AcademicSnapshotStore.from(context, sessions).save(owner,
-                        LabSchedule.KIND, term, JSONObject().put("courses", ReminderJson.courses(rows)), token)
-                }
-                if (saved && sessions.isCurrent(token) && term == resolvedTermId) {
-                    labVersion++
-                    reminderScheduler.updateSnapshot(routeAccountKey, term, LabSchedule.merge(courses.map { it.record() }, rows))
-                    cn.bg7qvu.sdutplus.schedule.ScheduleWidgetUpdater.update(context)
-                    GlassToaster.show("已同步 ${rows.size} 次实验")
-                } else GlassToaster.show("账号或学期已变化，未更新当前课表")
-            }
         }
     }
     cn.bg7qvu.sdutplus.ui.system.ReportInitialPageReady(displayCourses.isNotEmpty() || hasLocalSchedule ||
@@ -671,8 +650,6 @@ fun ScheduleRoute(isActive: Boolean = true) {
                 customCourses = customCourses,
                 onAddCustomCourse = { editingId = java.util.UUID.randomUUID().toString() },
                 onEditCustomCourse = { editingId = it },
-                labCount = labs.size,
-                onLabSchedule = if (settingsTerm == resolvedTermId && resolvedTermId.isNotBlank()) ({ showLab = true }) else null,
                 onSyncSchedule = {
                     close()
                     loadSchedule(true)

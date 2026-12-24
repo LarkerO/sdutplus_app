@@ -33,7 +33,7 @@ object ScheduleWidgetNavigation {
                     course?.let { appendQueryParameter("course", it) }
                     startsAt?.let { appendQueryParameter("startsAt", it.toString()) }
                 }.build())
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
     fun accept(intent: Intent?) {
         if (intent?.action != ACTION) return

@@ -129,6 +129,7 @@ import androidx.compose.ui.platform.LocalContext
 import cn.bg7qvu.sdutplus.ui.system.SystemDialog
 import cn.bg7qvu.sdutplus.ui.system.SystemPrimaryButton
 import cn.bg7qvu.sdutplus.ui.system.SystemSecondaryButton
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import cn.bg7qvu.sdutplus.manager.StartupPage
@@ -318,6 +319,13 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
         }
         fragmentActivity.lifecycle.addObserver(observer)
         onDispose { fragmentActivity.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(session.token, foreground, hasAccount) {
+        if (foreground && hasAccount) kotlinx.coroutines.supervisorScope {
+            launch { cn.bg7qvu.sdutplus.study.CampusSync.refresh(context.applicationContext) }
+            launch { cn.bg7qvu.sdutplus.study.EnergyStore.refresh(context.applicationContext, session.token, false) }
+            launch { cn.bg7qvu.sdutplus.study.LearningSync.run(context.applicationContext, false) }
+        }
     }
     LaunchedEffect(session, isTokenExpired, foreground, dialogHostState.hasBlockingSurface) {
         noticeModel.notices.update(session, isTokenExpired, foreground && !dialogHostState.hasBlockingSurface)

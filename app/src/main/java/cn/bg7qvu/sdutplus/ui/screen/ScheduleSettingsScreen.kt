@@ -105,8 +105,6 @@ fun ScheduleSettingsScreen(
     onAddCustomCourse: (() -> Unit)? = null,
     onEditCustomCourse: (String) -> Unit = {},
     onSyncSchedule: (() -> Unit)? = null,
-    onLabSchedule: (() -> Unit)? = null,
-    labCount: Int = 0,
     displayPreferences: cn.bg7qvu.sdutplus.schedule.ScheduleDisplayPreferences = cn.bg7qvu.sdutplus.schedule.ScheduleDisplayPreferences(),
     onDisplayPreferences: ((cn.bg7qvu.sdutplus.schedule.ScheduleDisplayPreferences) -> Unit)? = null,
     reminderAccountLabel: String = "",
@@ -402,10 +400,8 @@ fun ScheduleSettingsScreen(
                     if (onSyncSchedule != null) {
                         InsetGroupedSection(header = "课表数据") {
                             InsetGroupedRow(title = "同步课表", subtitle = "从教务系统更新正在查看的学期",
-                                showDivider = onLabSchedule != null, onClick = onSyncSchedule)
-                            if (onLabSchedule != null) InsetGroupedRow(title = "实验教学平台",
-                                subtitle = if (labCount == 0) "登录学校平台并同步实验课表" else "已同步 $labCount 次实验 · 登录后更新",
-                                showDivider = false, onClick = onLabSchedule)
+                                showDivider = false, onClick = onSyncSchedule)
+
                         }
                     }
                     StaggerIn(index = 1, settled = entranceSettled) {

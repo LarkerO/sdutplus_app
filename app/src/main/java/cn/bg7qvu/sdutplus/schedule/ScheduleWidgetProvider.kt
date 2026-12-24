@@ -63,9 +63,16 @@ object ScheduleWidgetUpdater {
         val manager = AppWidgetManager.getInstance(context)
         // Vendor launchers can report pin support and then do nothing (their own picker cannot
         // resolve the provider). Never leave the tap silent: fall back to written instructions.
-        val accepted = android.os.Build.VERSION.SDK_INT >= 26 && manager.isRequestPinAppWidgetSupported &&
-            runCatching { manager.requestPinAppWidget(ComponentName(context, style.provider), null, null) }.getOrDefault(false)
-        if (!accepted) cn.bg7qvu.sdutplus.ui.system.GlassToaster.show("长按桌面，在小组件中添加“${style.title}”")
+        val accepted = runCatching {
+            if (android.os.Build.VERSION.SDK_INT < 26 || !manager.isRequestPinAppWidgetSupported) return@runCatching false
+            val callback = PendingIntent.getBroadcast(context, style.ordinal + 100,
+                Intent(context, style.provider).setAction(ACTION_REFRESH),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            manager.requestPinAppWidget(ComponentName(context, style.provider), null, callback)
+        }.getOrDefault(false)
+        cn.bg7qvu.sdutplus.ui.system.GlassToaster.show(if (accepted)
+            "请在桌面确认添加；未弹出时，可长按桌面添加“${style.title}”"
+            else "当前桌面不支持直接添加，请长按桌面添加“${style.title}”")
     }
 
     fun start(context: Context) {

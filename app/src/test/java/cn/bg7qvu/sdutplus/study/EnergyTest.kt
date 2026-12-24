@@ -97,6 +97,17 @@ class EnergyTest {
         assertFalse(energyLoginRedirect("https://example.com/login.aspx"))
     }
 
+    @Test fun automaticRefreshIsIndependentOfLowBalanceAlertsAndMigratesOldSettings() {
+        val meter = Meter(path, 9.0, 1)
+        val old = EnergyState().put(meter).encode().let { org.json.JSONObject(it).apply { remove("autoRefresh") }.toString() }
+        val migrated = EnergyState.decode(old)
+        assertTrue(migrated.automatic)
+        assertTrue(migrated.alerts.isEmpty())
+        val disabled = migrated.copy(autoRefresh = false, monitor = true)
+        assertFalse(EnergyState.decode(disabled.encode()).automatic)
+        assertEquals(listOf(meter), disabled.alerts)
+    }
+
     @Test fun thresholdIsStrictAndReadingsReplacePreviousAlerts() {
         val meter = Meter(path, 9.0, 1)
         val off = EnergyState().put(meter)
