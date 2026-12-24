@@ -57,9 +57,10 @@ private fun SportsSection(title: String, report: JSONObject, key: String) {
 internal fun CampusServices(account: String) {
     var portal by remember { mutableStateOf<String?>(null) }
     var clear by remember { mutableStateOf(false) }
+    var teachingPlan by remember(account) { mutableStateOf(false) }
     val sports = LocalSports.current
     val context = LocalContext.current
-    val tabs = listOf("体测", "校园跑", "宿舍", "图书馆")
+    val tabs = listOf("体测", "校园跑", "宿舍", "其他")
     var selected by rememberSaveable(account) { mutableIntStateOf(0) }
     val lists = tabs.map { rememberLazyListState() }
     GlassPageScaffold("功能", subtitle = "校园服务") { padding ->
@@ -87,6 +88,11 @@ internal fun CampusServices(account: String) {
                     1 -> item { CampusRunPanel(account, sports.running) }
                     2 -> item { DormRecordsPanel(account, sports.dorm) }
                     3 -> item {
+                        InsetGroupedSection(header = "教务") {
+                            InsetGroupedRow("教学执行计划查看", subtitle = "课程列表、修读要求与计划 PDF · 复用教务登录",
+                                showDivider = false, onClick = { teachingPlan = true })
+                        }
+                        Spacer(Modifier.height(SectionSpacing))
                         InsetGroupedSection(header = "图书馆") {
                             InsetGroupedRow("座位预约", subtitle = "使用学习通登录，在官网预约、查看记录或取消预约",
                                 showDivider = false, onClick = { portal = SEATS })
@@ -105,6 +111,7 @@ internal fun CampusServices(account: String) {
             clear = false
         }, onDismiss = { clear = false })
     portal?.let { ServicePortal(account, it) { portal = null } }
+    if (teachingPlan) TeachingPlanScreen(account) { teachingPlan = false }
 }
 
 internal fun sportsUrl(raw: String) = raw.toHttpUrlOrNull()?.let {

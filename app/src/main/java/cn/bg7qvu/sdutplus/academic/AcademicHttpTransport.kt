@@ -50,6 +50,20 @@ class AcademicHttpTransport(
         return bytes
     }
 
+    /** Binary teaching documents use the same authenticated jar and redirect policy. */
+    internal suspend fun getTeachingPlanPdf(url: String, referer: String): ByteArray {
+        val response = requestBytes("GET", url, null, referer)
+        val text = if (response.bytes.take(5).toByteArray().toString(Charsets.US_ASCII) == "%PDF-") null
+            else decode(response.bytes, response.contentType)
+        if (response.url.contains("/xtgl/login_") || response.url.contains("/authserver/") ||
+            text?.let { AcademicHtml.isLoginPage(it) || it.contains("用户登录") || it.trim().trim('"') in setOf("notLogin", "sessionExpired") } == true)
+            throw AcademicException(AcademicStatus.SESSION_EXPIRED, "教务登录已过期，请重新认证")
+        if (response.code !in 200..299 || text != null ||
+            response.contentType?.substringBefore(';')?.trim()?.equals("application/pdf", true) != true)
+            throw AcademicException(AcademicStatus.PAGE_CHANGED, "学校未返回有效的执行计划 PDF，请稍后重试")
+        return response.bytes
+    }
+
     suspend fun writeGet(url: String, referer: String? = null): AcademicResponse = request("GET", url, null, referer, true, ajax = true)
 
     suspend fun postForm(url: String, fields: Iterable<Pair<String, String>>, referer: String? = null, write: Boolean = false, ajax: Boolean = false): AcademicResponse {
