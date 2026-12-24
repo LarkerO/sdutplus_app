@@ -53,6 +53,18 @@ class AcademicSnapshotStore(private val preferences: SharedPreferences, private 
     }.getOrNull()
 
     val revision get() = changes.asStateFlow()
+
+    /** Clear only teaching-plan browsing snapshots; grades, exams and manual data remain intact. */
+    internal fun removeTeachingPlans(scope: AcademicDataScope, expected: SessionToken): Boolean = synchronized(sessions) {
+        if (!sessions.isCurrent(expected) || expected.accountStorageKey != scope.account) return@synchronized false
+        val edit = preferences.edit()
+        preferences.all.forEach { (key, raw) ->
+            if (key.startsWith(scope.prefix) && runCatching { JSONObject(raw as String).optString("kind").startsWith("teaching-") }.getOrDefault(false)) edit.remove(key)
+        }
+        val removed = edit.commit()
+        if (removed) changes.value++
+        removed
+    }
     fun save(scope: AcademicDataScope, kind: String, term: String, data: JSONObject, expected: SessionToken,
         allowed: () -> Boolean = { true }): Boolean =
         synchronized(sessions) {

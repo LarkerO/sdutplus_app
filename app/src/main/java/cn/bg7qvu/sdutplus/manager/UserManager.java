@@ -393,6 +393,7 @@ public class UserManager {
             cn.bg7qvu.sdutplus.study.LearningProfiles.clear(appContext, storageKey);
             cn.bg7qvu.sdutplus.study.LearningDeadlines.remove(appContext, storageKey);
             cn.bg7qvu.sdutplus.study.AcademicSnapshotStore.from(appContext, sessionState).removeAccount(storageKey);
+            cn.bg7qvu.sdutplus.academic.TeachingPlanCache.removeAccount(appContext, storageKey);
             cn.bg7qvu.sdutplus.academic.plugin.widget.PluginWidgets.INSTANCE.academicAccountChanged(appContext);
         }
 
@@ -732,7 +733,7 @@ public class UserManager {
             runtimeCookie = savedCookie;
             runtimeSchoolAddress = address;
             runtimeSchool = currentSchool;
-            sessionState.replace(account);
+            sessionState.replace(account, renewed);
             if (appContext != null) cn.bg7qvu.sdutplus.academic.plugin.widget.PluginWidgets.INSTANCE.academicAccountChanged(appContext);
         } catch (Exception e) {
             Log.w(TAG, "刷新账号运行态失败: " + e.getMessage());

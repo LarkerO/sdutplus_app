@@ -111,7 +111,7 @@ internal fun CampusServices(account: String) {
             clear = false
         }, onDismiss = { clear = false })
     portal?.let { ServicePortal(account, it) { portal = null } }
-    if (teachingPlan) TeachingPlanScreen(account) { teachingPlan = false }
+    if (teachingPlan) TeachingPlanScreen(account, dismiss = { teachingPlan = false })
 }
 
 internal fun sportsUrl(raw: String) = raw.toHttpUrlOrNull()?.let {

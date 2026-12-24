@@ -7,7 +7,8 @@ import kotlinx.coroutines.flow.asStateFlow
 data class SessionToken(val accountStorageKey: String, val generation: Long)
 enum class RequestFeedback { Interactive, Silent }
 data class SessionState(val token: SessionToken, val expired: Boolean = false,
-                        val expiryFeedback: RequestFeedback = RequestFeedback.Interactive)
+                        val expiryFeedback: RequestFeedback = RequestFeedback.Interactive,
+                        val authenticated: Boolean = false)
 
 /** A successful login or account switch invalidates every callback from the preceding session. */
 class SessionStateStore {
@@ -16,9 +17,10 @@ class SessionStateStore {
     val token: SessionToken get() = state.value.token
 
     @Synchronized
-    fun replace(accountStorageKey: String): SessionToken {
+    @JvmOverloads
+    fun replace(accountStorageKey: String, authenticated: Boolean = false): SessionToken {
         val next = SessionToken(accountStorageKey, token.generation + 1)
-        mutableState.value = SessionState(next)
+        mutableState.value = SessionState(next, authenticated = authenticated)
         return next
     }
 
@@ -30,7 +32,7 @@ class SessionStateStore {
         if (!isCurrent(expected)) return false
         val previous = state.value
         if (previous.expired && (previous.expiryFeedback == RequestFeedback.Interactive || feedback == RequestFeedback.Silent)) return false
-        mutableState.value = SessionState(expected, expired = true, expiryFeedback = feedback)
+        mutableState.value = previous.copy(expired = true, expiryFeedback = feedback)
         return true
     }
 }

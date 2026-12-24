@@ -108,6 +108,7 @@ fun SettingsRoute(
     var showThemeDialog by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var showStartupPageDialog by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var showClassQuietDialog by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var showTeachingPlanSettings by remember { mutableStateOf(false) }
     val classQuietManager = remember(context) { cn.bg7qvu.sdutplus.schedule.ClassQuietManager.get(context) }
     val pageRevision by PluginPages.revision.collectAsState()
     val startupPages = remember(pageRevision) { PluginPages.registry.pages() }
@@ -263,7 +264,9 @@ fun SettingsRoute(
         }
     }
     
+    if (showTeachingPlanSettings) cn.bg7qvu.sdutplus.ui.screen.TeachingPlanSettings { showTeachingPlanSettings = false }
     SettingsScreen(
+        onTeachingPlanSettings = { showTeachingPlanSettings = true },
         hasAccount = hasAccount,
         studentName = studentName,
         studentId = "",

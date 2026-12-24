@@ -322,6 +322,9 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
     }
     LaunchedEffect(session.token, foreground, hasAccount) {
         if (foreground && hasAccount) kotlinx.coroutines.supervisorScope {
+            launch(kotlinx.coroutines.Dispatchers.IO) {
+                cn.bg7qvu.sdutplus.academic.TeachingPlanSync.foreground(context.applicationContext, session.token, session.authenticated)
+            }
             launch { cn.bg7qvu.sdutplus.study.CampusSync.refresh(context.applicationContext) }
             launch { cn.bg7qvu.sdutplus.study.EnergyStore.refresh(context.applicationContext, session.token, false) }
             launch { cn.bg7qvu.sdutplus.study.LearningSync.run(context.applicationContext, false) }

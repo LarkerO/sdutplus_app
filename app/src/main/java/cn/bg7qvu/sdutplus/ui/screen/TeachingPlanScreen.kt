@@ -19,30 +19,42 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 @Composable
-internal fun TeachingPlanScreen(account: String, dismiss: () -> Unit) {
+internal fun TeachingPlanScreen(account: String, dismiss: () -> Unit, onChoose: ((TeachingPlan) -> Unit)? = null) {
     val sessions = UserManager.getInstance().sessionState
     val state by sessions.state.collectAsState()
     LaunchedEffect(state.token.accountStorageKey) { if (state.token.accountStorageKey != account) dismiss() }
-    key(state.token) { TeachingPlanContent(state.token, dismiss) }
+    key(state.token) { TeachingPlanContent(state.token, dismiss, onChoose) }
 }
 
 @Composable
-private fun TeachingPlanContent(token: SessionToken, dismiss: () -> Unit) {
+private fun TeachingPlanContent(token: SessionToken, dismiss: () -> Unit, onChoose: ((TeachingPlan) -> Unit)?) {
     val user = UserManager.getInstance()
     val sessions = user.sessionState
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { AcademicSnapshotStore.from(context, sessions) }
     val dataScope = remember(token) { user.currentSchool?.let { AcademicDataScope.forSchool(token.accountStorageKey, it) } }
-    fun snapshot(kind: String, plan: String = "") = dataScope?.let { store.read(it, "teaching-$kind", plan) }
-    fun save(kind: String, plan: String, data: JSONObject) {
-        dataScope?.let { store.save(it, "teaching-$kind", plan, data, token) }
+    val cache = remember(token) { TeachingPlanCache.current(context, token) }
+    fun snapshot(kind: String, plan: String = ""): cn.bg7qvu.sdutplus.study.AcademicSnapshot? {
+        val cached = cache?.read(plan)
+        val rows = if (kind == "courses") cached?.courses?.map { it.json() } else if (kind == "requirements") cached?.requirements?.map { it.json() } else null
+        if (rows != null) return cn.bg7qvu.sdutplus.study.AcademicSnapshot(JSONObject().put("items", JSONArray(rows)),
+            if (kind == "courses") cached!!.coursesAt else cached!!.requirementsAt)
+        return dataScope?.let { store.read(it, "teaching-$kind", plan) }
+    }
+    fun save(kind: String, plan: TeachingPlan, data: JSONObject, ticket: PlanCacheTicket?) {
+        if (ticket == null || cache?.accepts(ticket) != true) return
+        when (kind) {
+            "courses" -> cache.write(ticket, plan, courses = data.getJSONArray("items").let { a -> (0 until a.length()).map { TeachingPlanParser.course(a.getJSONObject(it)) } })
+            "requirements" -> cache.write(ticket, plan, requirements = data.getJSONArray("items").let { a -> (0 until a.length()).map { TeachingPlanParser.requirement(a.getJSONObject(it)) } })
+            else -> dataScope?.let { store.save(it, "teaching-selected", "", data, token) { cache.accepts(ticket) } }
+        }
     }
     var catalog by remember { mutableStateOf<PlanCatalog?>(null) }
     var filters by remember { mutableStateOf(PlanFilters()) }
     var majors by remember { mutableStateOf<List<PlanOption>>(emptyList()) }
     var plans by remember { mutableStateOf<PlanPage?>(null) }
-    var selected by remember { mutableStateOf(runCatching { snapshot("selected")?.data?.let(TeachingPlanParser::plan) }.getOrNull()) }
+    var selected by remember { mutableStateOf(if (onChoose != null) null else runCatching { snapshot("selected")?.data?.let(TeachingPlanParser::plan) }.getOrNull() ?: cache?.activePlan()) }
     var choosing by remember { mutableStateOf(selected == null) }
     var tab by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
@@ -99,6 +111,7 @@ private fun TeachingPlanContent(token: SessionToken, dismiss: () -> Unit) {
     LaunchedEffect(selected?.id, tab, revision, choosing) {
         val plan = selected ?: return@LaunchedEffect
         if (choosing) return@LaunchedEffect
+        val ticket = cache?.ticket(token)
         error = ""; refreshed = false
         val cached = snapshot(if (tab == 0) "courses" else "requirements", plan.id)
         syncedAt = cached?.syncedAt ?: 0L
@@ -113,10 +126,10 @@ private fun TeachingPlanContent(token: SessionToken, dismiss: () -> Unit) {
         try {
             if (tab == 0) {
                 val loaded = query { it.courses(plan.id) }
-                if (current()) { save("courses", plan.id, JSONObject().put("items", JSONArray(loaded.map { it.json() }))); courses = loaded }
+                if (current() && ticket != null && cache?.accepts(ticket) == true) { save("courses", plan, JSONObject().put("items", JSONArray(loaded.map { it.json() })), ticket); courses = loaded }
             } else {
                 val loaded = query { it.requirements(plan.id) }
-                if (current()) { save("requirements", plan.id, JSONObject().put("items", JSONArray(loaded.map { it.json() }))); requirements = loaded }
+                if (current() && ticket != null && cache?.accepts(ticket) == true) { save("requirements", plan, JSONObject().put("items", JSONArray(loaded.map { it.json() })), ticket); requirements = loaded }
             }
             if (current()) { refreshed = true; syncedAt = System.currentTimeMillis() }
         } catch (e: CancellationException) { throw e }
@@ -172,7 +185,8 @@ private fun TeachingPlanContent(token: SessionToken, dismiss: () -> Unit) {
                                     plan.credits.takeIf(String::isNotBlank)?.let { "最低 $it 学分" }.orEmpty(),
                                     plan.courseCount.takeIf(String::isNotBlank)?.let { "$it 门课程" }.orEmpty()).filter(String::isNotBlank).joinToString(" · "),
                                     enabled = !busy, showDivider = false, onClick = {
-                                        selected = plan; save("selected", "", plan.json()); choosing = false
+                                        if (onChoose != null) { onChoose(plan); dismiss() }
+                                        else { selected = plan; save("selected", plan, plan.json(), cache?.ticket(token)); choosing = false }
                                         courses = null; requirements = null; nodeCourses.clear(); expanded = null; year = ""; semester = ""; keyword = ""
                                     })
                             }

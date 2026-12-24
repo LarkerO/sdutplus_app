@@ -103,6 +103,7 @@ fun SettingsScreen(
     onNavBarAutoCollapseChange: (Boolean) -> Unit = {},
     classQuietSummary: String = "按课表静音，下课恢复原来的声音模式",
     onClassQuietSettings: () -> Unit = {},
+    onTeachingPlanSettings: () -> Unit = {},
     isSuper: Boolean = false,
     quotaInfo: String = "",
     canRefreshCookie: Boolean = false,
@@ -262,6 +263,8 @@ fun SettingsScreen(
             }
 
             if (hasAccount) InsetGroupedSection(Modifier.moduleEntrance(3), header = "课表自动化") {
+                SettingsRow(icon = Icons.Outlined.ContentPasteSearch, iconTint = MaterialTheme.colorScheme.primary,
+                    title = "教学执行计划缓存", subtitle = "本专业缓存、课表学分匹配与清除缓存", onClick = onTeachingPlanSettings)
                 SettingsRow(icon = Icons.Outlined.VolumeOff, iconTint = MaterialTheme.colorScheme.primary,
                     title = "上课自动静音", subtitle = classQuietSummary,
                     onClick = onClassQuietSettings, showDivider = false)
