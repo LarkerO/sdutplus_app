@@ -48,7 +48,10 @@ data class CourseDetailUiState(
     val reminderCustomLead: Boolean = false,
     val sourceCenterX: Float? = null,
     val timeRange: String = "",
-    val currentWeek: Int = 0
+    val currentWeek: Int = 0,
+    val credits: String = "",
+    val teachingHours: String = "",
+    val planNote: String = ""
 )
 
 /** 0 means "ring when the class starts"; anything else is the lead time in minutes. */
@@ -135,6 +138,10 @@ fun CourseDetailContent(
                         Column(Modifier.padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             DetailInfoLine("教师", course.teacher.ifBlank { "未指定教师" }, AnimatedIconSpec.Person)
                             DetailInfoLine("周次", course.weeks.ifBlank { "待补全" }, AnimatedIconSpec.Calendar)
+                            if (ui.credits.isNotBlank()) DetailInfoLine("学分", ui.credits, AnimatedIconSpec.Grades)
+                            if (ui.teachingHours.isNotBlank()) DetailInfoLine("学时", ui.teachingHours, AnimatedIconSpec.Clock)
+                            if (ui.planNote.isNotBlank()) Text(ui.planNote, Modifier.padding(horizontal = 3.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         }
                         var allWeeks by remember(course.id) { mutableStateOf(false) }
                         val details = course.details.filter { allWeeks || ui.currentWeek == 0 || it.weeks == null || ui.currentWeek in it.weeks }

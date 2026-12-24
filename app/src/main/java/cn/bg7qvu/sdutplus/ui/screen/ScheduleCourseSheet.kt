@@ -81,13 +81,27 @@ private fun ScheduleCourseSheetContent(course: ScheduleCourseUi, account: String
         ReminderAvailability.NoUpcoming -> "本学期没有后续课次"
         ReminderAvailability.InactiveAccount -> "当前账号暂未安排提醒"
     }
+    val user = cn.bg7qvu.sdutplus.manager.UserManager.getInstance()
+    val session by user.sessionState.state.collectAsState()
+    val planCache = remember(account, session.token) {
+        if (account == session.token.accountStorageKey) cn.bg7qvu.sdutplus.academic.TeachingPlanCache.current(context, session.token) else null
+    }
+    val planRevision = planCache?.revision?.collectAsState()?.value
+    val planInfo = remember(course, allCourses, account, term, currentWeek, revision, planRevision, session.token) {
+        val snapshot = user.currentSchool?.let { ScheduleRepository(context).snapshot(account, it.id, term) }
+        val records = snapshot?.courses?.takeIf { it.isNotEmpty() } ?: allCourses.map { it.record() }
+        CoursePlanProgress.describe(course.record(), records, term, planCache?.read()?.courses,
+            snapshot?.timeBase ?: scheduler.timeBase(account, term), currentWeek,
+            course.occurrenceDate, course.originalOccurrenceDate)
+    }
     CourseDetailContent(
         CourseDetailUiState(course, conflicts, record?.enabled == true, term.isNotBlank(), description,
             record?.enabled == true && status.availability == ReminderAvailability.NeedsPermission,
             status.availability == ReminderAvailability.NeedsTime, !ScheduleWeeks.parse(course.weeks).valid,
             reminderLeadMinutes = record?.leadMinutes ?: scheduler.defaultLead(account),
             reminderCustomLead = record?.customLead == true,
-            sourceCenterX = sourceCenterX, timeRange = timeRange, currentWeek = currentWeek),
+            sourceCenterX = sourceCenterX, timeRange = timeRange, currentWeek = currentWeek,
+            credits = planInfo.credits, teachingHours = planInfo.hours, planNote = planInfo.note),
         state, close, onReminderChanged = { scheduler.setEnabled(key, originalCourse.record(), it) },
         onPermission = {
             val permissions = scheduler.permissions()

@@ -42,10 +42,10 @@ private fun TeachingPlanContent(token: SessionToken, dismiss: () -> Unit, onChoo
             if (kind == "courses") cached!!.coursesAt else cached!!.requirementsAt)
         return dataScope?.let { store.read(it, "teaching-$kind", plan) }
     }
-    fun save(kind: String, plan: TeachingPlan, data: JSONObject, ticket: PlanCacheTicket?) {
+    fun save(kind: String, plan: TeachingPlan, data: JSONObject, ticket: PlanCacheTicket?, automatic: Boolean = false) {
         if (ticket == null || cache?.accepts(ticket) != true) return
         when (kind) {
-            "courses" -> cache.write(ticket, plan, courses = data.getJSONArray("items").let { a -> (0 until a.length()).map { TeachingPlanParser.course(a.getJSONObject(it)) } })
+            "courses" -> cache.write(ticket, plan, courses = data.getJSONArray("items").let { a -> (0 until a.length()).map { TeachingPlanParser.course(a.getJSONObject(it)) } }, automatic = automatic)
             "requirements" -> cache.write(ticket, plan, requirements = data.getJSONArray("items").let { a -> (0 until a.length()).map { TeachingPlanParser.requirement(a.getJSONObject(it)) } })
             else -> dataScope?.let { store.save(it, "teaching-selected", "", data, token) { cache.accepts(ticket) } }
         }
@@ -125,8 +125,14 @@ private fun TeachingPlanContent(token: SessionToken, dismiss: () -> Unit, onChoo
         busy = true
         try {
             if (tab == 0) {
+                // A successful manual query can fill the initial matching cache even when
+                // the earlier automatic sync failed. Verify the school's default first;
+                // browsing another major must never silently bind it to the timetable.
+                val defaultId = if (cache?.activePlan() == null) query { reader ->
+                    reader.plans(reader.catalog().defaults).plans.firstOrNull()?.id
+                } else null
                 val loaded = query { it.courses(plan.id) }
-                if (current() && ticket != null && cache?.accepts(ticket) == true) { save("courses", plan, JSONObject().put("items", JSONArray(loaded.map { it.json() })), ticket); courses = loaded }
+                if (current() && ticket != null && cache?.accepts(ticket) == true) { save("courses", plan, JSONObject().put("items", JSONArray(loaded.map { it.json() })), ticket, automatic = defaultId == plan.id); courses = loaded }
             } else {
                 val loaded = query { it.requirements(plan.id) }
                 if (current() && ticket != null && cache?.accepts(ticket) == true) { save("requirements", plan, JSONObject().put("items", JSONArray(loaded.map { it.json() })), ticket); requirements = loaded }
