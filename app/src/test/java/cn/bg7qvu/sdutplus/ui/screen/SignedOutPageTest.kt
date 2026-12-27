@@ -23,10 +23,10 @@ class SignedOutPageTest {
             MaterialTheme { GlassOverlayHost { SignedOutPage("app.schedule") { actions += it } } }
         }
         compose.onNodeWithText("课表").assertExists()
+        compose.onNodeWithText("教务系统独立密码").assertDoesNotExist()
+        compose.onNodeWithText("统一认证网页登录").assertDoesNotExist()
         compose.runOnIdle { assertEquals(emptyList<SignInMethod>(), actions) }
-        for (label in listOf("统一认证登录", "教务系统独立密码", "统一认证网页登录")) {
-            compose.onNodeWithText(label).performScrollTo().performClick()
-        }
-        compose.runOnIdle { assertEquals(SignInMethod.entries.toList(), actions) }
+        compose.onNodeWithText("统一认证登录").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(listOf(SignInMethod.Unified), actions) }
     }
 }

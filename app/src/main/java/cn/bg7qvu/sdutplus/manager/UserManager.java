@@ -298,32 +298,6 @@ public class UserManager {
         installSession(true);
     }
 
-    public void savePasswordLogin(String username, String cookie, String password) {
-        this.savedCookie = cookie != null ? cookie : "";
-        this.isLoggedIn = !this.savedCookie.isEmpty() || hasPluginAuthentication();
-        this.sessionPassword = password != null ? password : "";
-        String key = buildAccountKey(currentSchool, username, studentId, studentName);
-        if (!key.isEmpty()) {
-            currentAccountKey = key;
-            if (!this.sessionPassword.isEmpty()) {
-                sessionPasswords.put(key, this.sessionPassword);
-                // 落盘（Keystore 加密）：冷启动后仍能静默续期，这是"账号永久保存"的落点
-                if (appContext != null) {
-                    CredentialStore.INSTANCE.save(appContext, key, this.sessionPassword);
-                }
-            }
-        }
-        if (appContext != null) {
-            SharedPreferences prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-            prefs.edit()
-                    .putString(KEY_USERNAME, username != null ? username : "")
-                    .putString(KEY_LOGIN_MODE, "password")
-                    .apply();
-        }
-        saveLoginState();
-        installSession(true);
-    }
-
     private boolean hasPluginAuthentication() {
         return currentSchool != null && cn.bg7qvu.sdutplus.login.PasswordLoginGatewayFactory.INSTANCE.usesPluginAuthentication(currentSchool);
     }
@@ -415,13 +389,9 @@ public class UserManager {
         return storageKey;
     }
 
-    /** 是否可以通过密码模式自动刷新 Cookie */
+    /** 是否可以通过统一认证凭据自动刷新会话 */
     public boolean canAutoRelogin() {
-        if ("cas".equals(getLoginMode())) return currentCasCredential() != null;
-        return "password".equals(getLoginMode())
-                && !getUsername().isEmpty()
-                && !getAccountPassword().isEmpty()
-                && currentSchool != null;
+        return "cas".equals(getLoginMode()) && currentCasCredential() != null && currentSchool != null;
     }
 
     public String getUsername() {

@@ -5,22 +5,15 @@ import cn.bg7qvu.sdutplus.ui.system.WallpaperCaption
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
-import androidx.compose.foundation.background
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Extension
-import cn.bg7qvu.sdutplus.ui.system.InsetGroupedRow
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.School
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
@@ -31,10 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -42,60 +31,31 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import cn.bg7qvu.sdutplus.ui.system.isBackdropSupported
-import cn.bg7qvu.sdutplus.ui.system.rememberGlassAccessibilityMode
-import cn.bg7qvu.sdutplus.ui.system.DialogHost
+import cn.bg7qvu.sdutplus.model.SchoolConfig
+import cn.bg7qvu.sdutplus.ui.system.GlassTextField
 import cn.bg7qvu.sdutplus.ui.system.GlassWindowHost
-import cn.bg7qvu.sdutplus.ui.system.LocalAppBackdrop
-import cn.bg7qvu.sdutplus.ui.system.LocalControlBackdrop
-import cn.bg7qvu.sdutplus.ui.system.LocalDialogHost
-import cn.bg7qvu.sdutplus.ui.system.rememberDialogHostState
+import cn.bg7qvu.sdutplus.ui.system.InsetGroupedRow
+import cn.bg7qvu.sdutplus.ui.system.SystemDialog
 import cn.bg7qvu.sdutplus.ui.system.SystemPrimaryButton
 import cn.bg7qvu.sdutplus.ui.system.SystemSecondaryButton
 import cn.bg7qvu.sdutplus.ui.system.SystemSegmentedControl
-import cn.bg7qvu.sdutplus.ui.system.SystemDialog
-import cn.bg7qvu.sdutplus.ui.system.SystemPicker
-import cn.bg7qvu.sdutplus.ui.system.glass.glassSheet
+import cn.bg7qvu.sdutplus.ui.system.rememberGlassAccessibilityMode
 import cn.bg7qvu.sdutplus.ui.theme.*
-
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-
-import android.graphics.BitmapFactory
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.foundation.Image
-import cn.bg7qvu.sdutplus.model.SchoolConfig
-import cn.bg7qvu.sdutplus.manager.AppearanceSettingsManager
-import cn.bg7qvu.sdutplus.manager.UserManager
-import cn.bg7qvu.sdutplus.ui.system.GlassTextField
-import cn.bg7qvu.sdutplus.ui.system.drawWallpaperPattern
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LoginScreen(
     schools: List<SchoolConfig>,
     onSchoolSelected: (SchoolConfig) -> Unit,
-    onLoginClick: (cookie: String) -> Unit,
     selectedSchoolId: String? = null,
     pluginRevision: Int = 0,
     loginContextRevision: Int = 0,
-    onSchoolPlugins: (() -> Unit)? = null,
-    onOpenWebView: () -> Unit = {},
-    onSchoolAdded: () -> Unit = {},
-    onServiceCenter: () -> Unit = {},
     onManageBindings: () -> Unit = {},
     onBack: (() -> Unit)? = null,
     isLoading: Boolean = false,
     errorMessage: String? = null,
-    cookieValue: String = "",
-    initialAcademicPassword: Boolean = false,
-    onCasLogin: ((String, String) -> Unit)? = null,
-    // Password login
-    onPasswordLogin: ((username: String, password: String) -> Unit)? = null,
-    captchaImageBytes: ByteArray? = null,
-    onCaptchaSubmit: ((code: String) -> Unit)? = null,
-    onCaptchaRefresh: (() -> Unit)? = null,
-    // New parameters for binding dialog
+    onCasLogin: (String, String) -> Unit,
+    // Binding dialog
     showBindingDialog: Boolean = false,
     bindingStudentName: String = "",
     bindingMaxStudents: Int = 0,
@@ -105,33 +65,14 @@ fun LoginScreen(
     onCancelBinding: () -> Unit = {}
 ) {
     val form: LoginFormState = androidx.lifecycle.viewmodel.compose.viewModel()
-    var cookie by form::cookie
-    val methods = listOfNotNull(onCasLogin?.let { "统一认证" }, onPasswordLogin?.let { "教务密码" }, "Cookie")
-    var loginTab by rememberSaveable { mutableStateOf(if (initialAcademicPassword && methods.size == 3) 1 else 0) }
-    val cas = methods[loginTab] == "统一认证"
-    val submitPassword = if (cas) onCasLogin else if (methods[loginTab] == "教务密码") onPasswordLogin else null
     var username by rememberSaveable { mutableStateOf("") }
     var password by form::password
-    var showCaptchaDialog by remember { mutableStateOf(false) }
-    var captchaInput by remember { mutableStateOf("") }
-    var captchaSubmitting by remember { mutableStateOf(false) }
-    var captchaDismissed by remember { mutableStateOf(false) }
     LaunchedEffect(selectedSchoolId, loginContextRevision) {
-        form.selectContext(selectedSchoolId.orEmpty() + ":" + loginContextRevision, cookieValue)
-        captchaInput = ""
-        captchaSubmitting = false
-        showCaptchaDialog = false
+        form.selectContext(selectedSchoolId.orEmpty() + ":" + loginContextRevision)
     }
-    
-    // Update cookie when external value changes
-    LaunchedEffect(cookieValue) {
-        if (cookieValue.isNotEmpty()) {
-            cookie = cookieValue
-        }
-    }
+
     var showPassword by remember { mutableStateOf(false) }
     var visible by remember { mutableStateOf(false) }
-    var showEditSchoolDialog by remember { mutableStateOf(false) }
     val accessibility = rememberGlassAccessibilityMode()
     val loginPanelEnter = if (accessibility.reduceMotion) {
         androidx.compose.animation.EnterTransition.None
@@ -144,132 +85,91 @@ fun LoginScreen(
             )
         ) + fadeIn(animationSpec = androidx.compose.animation.core.tween(300))
     }
-    
+
     LaunchedEffect(Unit) {
         visible = true
     }
 
-    // 验证码弹窗触发
-    LaunchedEffect(captchaImageBytes) {
-        if (captchaImageBytes != null) {
-            // 新的验证码图片到达，重置所有状态
-            captchaInput = ""
-            captchaSubmitting = false
-            captchaDismissed = false
-            showCaptchaDialog = true
-        } else {
-            showCaptchaDialog = false
-        }
-    }
-    
     GlassWindowHost {
-    val backdrop = LocalControlBackdrop.current
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("login-screen")
-            .semantics { contentDescription = "login-screen" }
-    ) {
-        val metrics = cn.bg7qvu.sdutplus.ui.system.rememberScreenMetrics()
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-        // Inside verticalScroll the column is unbounded, so Arrangement.Center only
-        // takes effect once it is at least as tall as the viewport.
-        val viewport = maxHeight
-        Column(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .heightIn(min = viewport)
-                .wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 680.dp)
-                .padding(horizontal = 24.dp)
-                .padding(top = metrics.tall(72.dp, 44.dp), bottom = metrics.tall(32.dp, 16.dp)),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+                .fillMaxSize()
+                .testTag("login-screen")
+                .semantics { contentDescription = "login-screen" }
         ) {
-            // App Icon
-            AnimatedVisibility(
-                visible = visible,
-                enter = fadeIn(animationSpec = androidx.compose.animation.core.tween(300))
-            ) {
+            val metrics = cn.bg7qvu.sdutplus.ui.system.rememberScreenMetrics()
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val viewport = maxHeight
                 Column(
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .heightIn(min = viewport)
+                        .wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 680.dp)
+                        .padding(horizontal = 24.dp)
+                        .padding(top = metrics.tall(72.dp, 44.dp), bottom = metrics.tall(32.dp, 16.dp)),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    androidx.compose.foundation.Image(
-                        painter = androidx.compose.ui.res.painterResource(cn.bg7qvu.sdutplus.R.drawable.ic_app_logo),
-                        contentDescription = null,
-                        modifier = Modifier.size(64.dp)
-                    )
-                    
-                    Spacer(modifier = Modifier.height(24.dp))
-                    
-                    WallpaperCaption(
-                        text = androidx.compose.ui.res.stringResource(cn.bg7qvu.sdutplus.R.string.app_name),
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 0.sp)
-                    )
-                    
-                    Spacer(modifier = Modifier.height(4.dp))
-                    
-                    WallpaperCaption("山东理工大学 · 课表、成绩与考试", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
-                }
-            }
-            
-            Spacer(modifier = Modifier.height(24.dp))
-            
-            // Login Card (Glassmorphism / Outline style)
-            AnimatedVisibility(
-                visible = visible,
-                enter = loginPanelEnter
-            ) {
-                val cardInner: @Composable ColumnScope.() -> Unit = {
-                    // Title with Settings Button
-                        Box(
-                            modifier = Modifier.fillMaxWidth()
+                    AnimatedVisibility(
+                        visible = visible,
+                        enter = fadeIn(animationSpec = androidx.compose.animation.core.tween(300))
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
+                            androidx.compose.foundation.Image(
+                                painter = androidx.compose.ui.res.painterResource(cn.bg7qvu.sdutplus.R.drawable.ic_app_logo),
+                                contentDescription = null,
+                                modifier = Modifier.size(64.dp)
+                            )
+
+                            Spacer(modifier = Modifier.height(24.dp))
+
+                            WallpaperCaption(
+                                text = androidx.compose.ui.res.stringResource(cn.bg7qvu.sdutplus.R.string.app_name),
+                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 0.sp)
+                            )
+
+                            Spacer(modifier = Modifier.height(4.dp))
+
+                            WallpaperCaption("山东理工大学 · 课表、成绩与校园服务", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(24.dp))
+
+                    AnimatedVisibility(
+                        visible = visible,
+                        enter = loginPanelEnter
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "统一身份认证",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.align(Alignment.Center)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
                             Text(
-                                text = if (cas) "统一身份认证" else if (submitPassword != null) "登录教务系统" else "Cookie 登录",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.align(Alignment.Center)
+                                text = "使用学校统一身份认证（网上服务大厅）账号登录，支持全平台自动续登",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
                             )
-                            
 
-                        }
-                        
-                        Spacer(modifier = Modifier.height(8.dp))
-                        
-                        Text(
-                            text = if (submitPassword != null) {
-                                if (cas) "推荐使用学校统一认证账号，支持自动续登" else "使用教务系统的学号与独立密码登录"
-                            } else {
-                                "请从浏览器复制教务系统登录后的会话 Cookie"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
-                        
-                        Spacer(modifier = Modifier.height(32.dp))
-                        
-                        // 登录方式切换
-                        if (methods.size > 1) {
-                            SystemSegmentedControl(
-                                options = methods,
-                                selectedIndex = loginTab,
-                                onSelect = {
-                                    if (!isLoading && it != loginTab) {
-                                        password = ""
-                                        showPassword = false
-                                        loginTab = it
-                                    }
-                                },
-                                backdrop = backdrop
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-                        }
+                            Spacer(modifier = Modifier.height(32.dp))
 
-                        if (submitPassword != null) {
-                            // 密码登录表单
                             Text(
                                 text = "账号密码",
                                 style = MaterialTheme.typography.labelMedium,
@@ -283,8 +183,8 @@ fun LoginScreen(
                                 value = username,
                                 onValueChange = { username = it },
                                 modifier = Modifier.fillMaxWidth(),
-                                placeholder = if (cas) "统一认证账号" else "学号",
-                                keyboardOptions = KeyboardOptions(keyboardType = if (cas) KeyboardType.Text else KeyboardType.Number),
+                                placeholder = "统一认证账号 / 学号",
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                                 minHeight = 50.dp
                             )
 
@@ -294,7 +194,7 @@ fun LoginScreen(
                                 value = password,
                                 onValueChange = { password = it },
                                 modifier = Modifier.fillMaxWidth(),
-                                placeholder = "密码",
+                                placeholder = "统一认证密码",
                                 visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                                 trailing = {
@@ -312,7 +212,9 @@ fun LoginScreen(
                                 },
                                 minHeight = 50.dp
                             )
+
                             Spacer(modifier = Modifier.height(12.dp))
+
                             Surface(
                                 color = SemanticInfoContainer.copy(alpha = 0.5f),
                                 border = androidx.compose.foundation.BorderStroke(0.5.dp, SemanticInfo.copy(alpha = 0.2f)),
@@ -331,203 +233,83 @@ fun LoginScreen(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = if (cas) "登录成功后，账号和密码将加密保存在本机，用于自动续登。可在设置中删除，或选择下方网页登录。"
-                                            else "请使用教务独立密码。登录成功后密码将加密保存在本机。",
+                                        text = "登录成功后，统一认证账号和密码将加密保存在本机，用于教务与校园服务自动续登；遇到学校验证码时将自动进入网页辅助验证。",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = SemanticInfo,
                                         lineHeight = 16.sp
                                     )
                                 }
                             }
-                        } else {
-                        
-                        // Cookie Input（玻璃多行输入）
-                        GlassTextField(
-                            value = cookie,
-                            onValueChange = { cookie = it },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(120.dp),
-                            placeholder = "粘贴 Cookie 字符串",
-                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-                            singleLine = false,
-                            trailing = {
-                                IconButton(
-                                    onClick = { showPassword = !showPassword },
-                                    modifier = Modifier.size(28.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                        contentDescription = if (showPassword) "隐藏" else "显示",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp)
+
+                            AnimatedVisibility(visible = errorMessage != null) {
+                                Column {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = errorMessage ?: "",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = SemanticDanger
                                     )
+                                    val reportContext = androidx.compose.ui.platform.LocalContext.current
+                                    TextButton(onClick = { reportContext.startActivity(android.content.Intent(reportContext, cn.bg7qvu.sdutplus.diagnostics.ErrorReportActivity::class.java)) }) { Text("查看本机错误报告") }
                                 }
                             }
-                        )
-                        } // end else (cookie tab)
-                        
-                        // Error Message
-                        AnimatedVisibility(visible = errorMessage != null) {
-                            Column {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = errorMessage ?: "",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = SemanticDanger
-                                )
-                                val reportContext = androidx.compose.ui.platform.LocalContext.current
-                                TextButton(onClick = { reportContext.startActivity(android.content.Intent(reportContext, cn.bg7qvu.sdutplus.diagnostics.ErrorReportActivity::class.java)) }) { Text("查看本机错误报告") }
 
-                            }
-                        }
-                        
-                        Spacer(modifier = Modifier.height(32.dp))
-                        
-                        // Login Button
-                        if (submitPassword != null) {
+                            Spacer(modifier = Modifier.height(32.dp))
+
                             SystemPrimaryButton(
-                                text = if (isLoading) "登录中…" else if (cas) "统一认证登录" else "教务密码登录",
-                                onClick = { submitPassword(username.trim(), password) },
+                                text = if (isLoading) "登录中…" else "统一认证登录",
+                                onClick = { onCasLogin(username.trim(), password) },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(56.dp),
                                 enabled = username.isNotBlank() && password.isNotBlank() && !isLoading
                             )
-                        } else {
-                            SystemPrimaryButton(
-                                text = if (isLoading) "登录中…" else "Cookie 登录",
-                                onClick = { onLoginClick(cookie) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(56.dp),
-                                enabled = cookie.isNotBlank() && !isLoading
-                            )
+
+                            if (onBack != null) {
+                                Spacer(modifier = Modifier.height(12.dp))
+                                SystemSecondaryButton(
+                                    text = "返回",
+                                    onClick = onBack,
+                                    enabled = !isLoading,
+                                    modifier = Modifier.fillMaxWidth().height(52.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(20.dp))
+
+                            cn.bg7qvu.sdutplus.ui.system.InsetGroupedSection {
+                                InsetGroupedRow(title = "本机绑定名额", subtitle = "查看与释放已绑定的学生账号",
+                                    icon = Icons.Default.Info, enabled = !isLoading, onClick = onManageBindings, showDivider = false,
+                                    trailing = { Icon(Icons.Default.ChevronRight, null) })
+                            }
                         }
+                    }
 
-                        Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(40.dp))
 
-                        SystemSecondaryButton(
-                            text = "统一认证网页登录",
-                            onClick = { password = ""; onOpenWebView() },
-                            enabled = !isLoading,
-                            modifier = Modifier.fillMaxWidth().height(56.dp)
+                    AnimatedVisibility(visible = visible, enter = fadeIn(animationSpec = androidx.compose.animation.core.tween(800))) {
+                        Text(
+                            text = "沙梨+ · 第三方客户端",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            letterSpacing = 0.sp
                         )
-                        Spacer(modifier = Modifier.height(20.dp))
-
-                        cn.bg7qvu.sdutplus.ui.system.InsetGroupedSection {
-                            InsetGroupedRow(title = "本机绑定名额", subtitle = "查看与释放已绑定的学生账号",
-                                icon = Icons.Default.Info, enabled = !isLoading, onClick = onManageBindings, showDivider = false,
-                                trailing = { Icon(Icons.Default.ChevronRight, null) })
-
-                        }
+                    }
                 }
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    cardInner()
-                }
-            }
-            
-            Spacer(modifier = Modifier.height(40.dp))
-            
-            // Version Text
-            AnimatedVisibility(visible = visible, enter = fadeIn(animationSpec = androidx.compose.animation.core.tween(800))) {
-                Text(
-                    text = "沙梨+ · 第三方客户端",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    letterSpacing = 0.sp
-                )
             }
         }
-        }
 
-    }
-
-    // Student Binding Confirmation Dialog
-    if (showBindingDialog) {
-        BindingConfirmationDialog(
-            studentName = bindingStudentName,
-            maxStudents = bindingMaxStudents,
-            usedNames = bindingUsedNames,
-            usedCount = bindingUsedCount,
-            onConfirm = onConfirmBinding,
-            onDismiss = onCancelBinding
-        )
-    }
-
-    // 验证码弹窗
-    if (showCaptchaDialog && captchaImageBytes != null) {
-        SystemDialog(
-            onDismissRequest = { showCaptchaDialog = false },
-            title = {
-                Text(
-                    text = "请输入验证码",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            confirmButton = {
-                SystemPrimaryButton(
-                    text = if (captchaSubmitting) "提交中…" else "确认",
-                    onClick = {
-                        captchaSubmitting = true
-                        onCaptchaSubmit?.invoke(captchaInput)
-                    },
-                    enabled = captchaInput.isNotBlank() && !captchaSubmitting,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            dismissButton = {
-                SystemSecondaryButton(
-                    text = "取消",
-                    onClick = {
-                        showCaptchaDialog = false
-                        captchaDismissed = true
-                        // 不调用 refreshCaptcha，避免更新 captchaImageBytes 触发 LaunchedEffect 重新弹窗
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                val bitmap = remember(captchaImageBytes) {
-                    BitmapFactory.decodeByteArray(captchaImageBytes, 0, captchaImageBytes.size)
-                }
-                if (bitmap != null) {
-                    Image(
-                        bitmap = bitmap.asImageBitmap(),
-                        contentDescription = "验证码",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(60.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                TextButton(onClick = { onCaptchaRefresh?.invoke() }) {
-                    Text("看不清？点击刷新")
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                GlassTextField(
-                    value = captchaInput,
-                    onValueChange = { captchaInput = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = "验证码",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                    minHeight = 50.dp
-                )
-            }
+        if (showBindingDialog) {
+            BindingConfirmationDialog(
+                studentName = bindingStudentName,
+                maxStudents = bindingMaxStudents,
+                usedNames = bindingUsedNames,
+                usedCount = bindingUsedCount,
+                onConfirm = onConfirmBinding,
+                onDismiss = onCancelBinding
+            )
         }
     }
-    } // 关闭 CompositionLocalProvider
 }
 
 @Composable
@@ -580,7 +362,7 @@ fun BindingConfirmationDialog(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = androidx.compose.material.icons.Icons.Default.School,
+                        imageVector = Icons.Default.School,
                         contentDescription = null,
                         modifier = Modifier.size(32.dp),
                         tint = NeuPrimary
@@ -599,7 +381,6 @@ fun BindingConfirmationDialog(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Info Card
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -659,7 +440,7 @@ fun AddSchoolDialog(
 
     val draft = cn.bg7qvu.sdutplus.model.SchoolFormDraft(name, domain, protocol, basePath, academicSystem, detectionSource)
     val showError = domain.isNotBlank() && !draft.isValidDomain
-    
+
     SystemDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -672,9 +453,7 @@ fun AddSchoolDialog(
         confirmButton = {
             SystemPrimaryButton(
                 text = "添加",
-                onClick = {
-                    onConfirm(draft)
-                },
+                onClick = { onConfirm(draft) },
                 enabled = draft.isValid && addressError == null,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -737,7 +516,6 @@ fun AddSchoolDialog(
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                // 两个选项用分段控件，不用下拉：一次点击就能选完，也和全 App 一致
                 SystemSegmentedControl(
                     options = listOf("HTTPS", "HTTP"),
                     selectedIndex = if (protocol == "https") 0 else 1,

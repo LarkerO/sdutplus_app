@@ -64,7 +64,7 @@ class AcademicWebViewActivity : ComponentActivity() {
     companion object {
         const val EXTRA_START_URL = "academic_webview_start_url"
         const val EXTRA_ALLOWED_HOSTS = "academic_webview_allowed_hosts"
-        const val EXTRA_COOKIE_RESULT = CookieWebViewActivity.EXTRA_COOKIE_RESULT
+        const val EXTRA_COOKIE_RESULT = "cookie_result"
         const val EXTRA_COOKIE_URL = "academic_cookie_url"
         const val EXTRA_PAGE_URL = "academic_page_url"
         const val EXTRA_SEARCH_KEYWORD = "academic_search_keyword"

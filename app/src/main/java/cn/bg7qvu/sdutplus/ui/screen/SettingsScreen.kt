@@ -181,7 +181,7 @@ fun SettingsScreen(
                     LabSettingsEntry()
                     CampusRefreshPreference()
                 }
-                else InsetGroupedRow("登录山东理工大学", subtitle = "统一认证、教务密码或网页登录",
+                else InsetGroupedRow("登录山东理工大学", subtitle = "使用学校统一身份认证账号密码登录",
                     onClick = onCookieConfig, showDivider = false)
 
             }

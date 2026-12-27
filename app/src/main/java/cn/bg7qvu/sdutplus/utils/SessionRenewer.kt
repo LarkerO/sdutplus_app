@@ -1,15 +1,13 @@
 package cn.bg7qvu.sdutplus.utils
 
 import android.content.Context
-import cn.bg7qvu.sdutplus.login.SdutCas
-import kotlinx.coroutines.*
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import cn.bg7qvu.sdutplus.login.PasswordLoginCallback
-import cn.bg7qvu.sdutplus.login.PasswordLoginGatewayFactory
+import cn.bg7qvu.sdutplus.login.SdutCas
 import cn.bg7qvu.sdutplus.manager.SessionToken
 import cn.bg7qvu.sdutplus.manager.UserManager
+import kotlinx.coroutines.*
 
 /** All entry points share one recovery operation; Android callbacks are serialized on main. */
 object SessionRenewer {
@@ -25,41 +23,32 @@ object SessionRenewer {
             canRestore = { user.currentSchool != null && user.canAutoRelogin() },
             install = { expected, cookie -> user.saveCookieIfCurrent(expected, cookie) },
             login = renew@{ expected, done ->
-                if (user.loginMode == "cas") {
-                    val credential = requireNotNull(user.currentCasCredential())
-                    val target = requireNotNull(user.currentSchool)
-                    val id = user.studentId
-                    val job = CoroutineScope(Dispatchers.Main.immediate).launch {
-                        val outcome = try {
-                            val verified = SdutCas().login(target, credential.username, credential.password, id)
-                            if (user.currentCasCredential() == null) LoginRecoveryOutcome.Failure(RecoveryFailure.NoPassword)
-                            else LoginRecoveryOutcome.Cookie(verified.cookie)
-                        } catch (e: CancellationException) { throw e }
-                        catch (_: java.io.IOException) { LoginRecoveryOutcome.Failure(RecoveryFailure.Network) }
-                        catch (_: Exception) {
-                            user.pauseCasRenewal(expected)
-                            LoginRecoveryOutcome.Failure(RecoveryFailure.VerificationRequired, "请在学校网页完成统一认证")
-                        }
-                        done(outcome)
+                val credential = user.currentCasCredential()
+                val target = user.currentSchool
+                if (credential == null || target == null) {
+                    onMain { done(LoginRecoveryOutcome.Failure(RecoveryFailure.NoPassword)) }
+                    return@renew {}
+                }
+                val id = user.studentId
+                val job = CoroutineScope(Dispatchers.Main.immediate).launch {
+                    val outcome = try {
+                        val verified = SdutCas().login(target, credential.username, credential.password, id)
+                        if (user.currentCasCredential() == null) LoginRecoveryOutcome.Failure(RecoveryFailure.NoPassword)
+                        else LoginRecoveryOutcome.Cookie(verified.cookie)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: java.io.IOException) {
+                        LoginRecoveryOutcome.Failure(RecoveryFailure.Network)
+                    } catch (_: SdutCas.InvalidCredentials) {
+                        user.pauseCasRenewal(expected)
+                        LoginRecoveryOutcome.Failure(RecoveryFailure.CredentialsRejected, "统一认证密码可能已变更，请重新登录")
+                    } catch (_: Exception) {
+                        user.pauseCasRenewal(expected)
+                        LoginRecoveryOutcome.Failure(RecoveryFailure.VerificationRequired, "请重新登录统一身份认证")
                     }
-                    return@renew { job.cancel() }
+                    done(outcome)
                 }
-                val school = requireNotNull(user.currentSchool)
-                val gateway = PasswordLoginGatewayFactory.create(school)
-                fun complete(outcome: LoginRecoveryOutcome) {
-                    gateway.clearSensitiveState()
-                    onMain { done(outcome) }
-                }
-                gateway.login(school, user.username, user.accountPassword, object : PasswordLoginCallback {
-                    override fun onSuccess(cookie: String) = complete(LoginRecoveryOutcome.Cookie(cookie))
-                    override fun onCaptchaRequired(imageBytes: ByteArray) = complete(LoginRecoveryOutcome.Failure(RecoveryFailure.VerificationRequired))
-                    override fun onCaptchaInvalid() = complete(LoginRecoveryOutcome.Failure(RecoveryFailure.VerificationRequired))
-                    override fun onInvalidCredentials() = complete(LoginRecoveryOutcome.Failure(RecoveryFailure.CredentialsRejected))
-                    override fun onWebLoginRequired(message: String) = complete(LoginRecoveryOutcome.Failure(RecoveryFailure.VerificationRequired, message))
-                    override fun onError(message: String) = complete(LoginRecoveryOutcome.Failure(RecoveryFailure.Login, message))
-                })
-                val cancel: () -> Unit = { gateway.clearSensitiveState() }
-                cancel
+                return@renew { job.cancel() }
             }
         )
     }

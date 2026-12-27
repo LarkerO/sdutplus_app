@@ -10,12 +10,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cn.bg7qvu.sdutplus.ui.system.*
 
-internal enum class SignInMethod { Unified, Academic, Web }
+internal enum class SignInMethod { Unified }
 
 @Composable
 internal fun SignedOutPage(route: String, onLogin: (SignInMethod) -> Unit) {
     val (title, description) = when (route) {
-        "app.services" -> "功能" to "登录后查看教学执行计划，使用图书馆座位预约和智慧体育。"
+        "app.services" -> "功能" to "登录后查看教学执行计划、掌上理工轻应用，使用图书馆座位预约和智慧体育。"
         "app.tasks" -> "待办" to "登录后，在设置中的「课程与平台」关联学习通、智慧树或课程伴侣。"
         "app.grades" -> "成绩" to "登录后查看各学期成绩和考试安排。"
         else -> "课表" to "登录后同步本学期课表，查看上课时间和教室。"
@@ -31,13 +31,7 @@ internal fun SignedOutPage(route: String, onLogin: (SignInMethod) -> Unit) {
                 Spacer(Modifier.height(24.dp))
                 SystemPrimaryButton("统一认证登录", { onLogin(SignInMethod.Unified) }, Modifier.fillMaxWidth().height(52.dp))
                 Spacer(Modifier.height(8.dp))
-                Text("推荐使用统一认证账号，支持自动续登。", style = MaterialTheme.typography.bodySmall)
-            }
-            InsetGroupedSection(header = "其他登录方式") {
-                InsetGroupedRow("教务系统独立密码", subtitle = "使用学号和新正方密码",
-                    onClick = { onLogin(SignInMethod.Academic) })
-                InsetGroupedRow("统一认证网页登录", subtitle = "在学校网页完成验证，不保存密码",
-                    showDivider = false, onClick = { onLogin(SignInMethod.Web) })
+                Text("使用学校统一身份认证账号密码登录，支持全平台自动续登。", style = MaterialTheme.typography.bodySmall)
             }
         }
     }

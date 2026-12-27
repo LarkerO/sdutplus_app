@@ -26,6 +26,7 @@ internal class SdutCas(
     private val jar: MatchingMemoryCookieJar = MatchingMemoryCookieJar()
 ) {
     class WebRequired : Exception()
+    class InvalidCredentials(message: String = "统一认证账号或密码不正确") : Exception(message)
     class Verified(val cookie: String, val id: String, val name: String)
     private val http = client.newBuilder().followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false).cookieJar(jar).callTimeout(15, TimeUnit.SECONDS).build()
@@ -96,7 +97,22 @@ internal class SdutCas(
                     .add("captcha", "").add("_eventId", "submit").add("cllt", "userNameLogin")
                     .add("dllt", "generalLogin").add("lt", "").add("execution", execution).build()
                 checkPage(current())
-                request(login, login, form).use(::location)
+                request(login, login, form).use { postResp ->
+                    if (postResp.isRedirect) location(postResp)
+                    else {
+                        val html = runCatching { postResp.peekBody(512_000).string() }.getOrDefault("")
+                        val tip = runCatching {
+                            val parsed = Jsoup.parse(html)
+                            (parsed.selectFirst("#showErrorTip")?.text().orEmpty() + " " +
+                                parsed.selectFirst("#msg")?.text().orEmpty()).trim()
+                        }.getOrDefault("")
+                        if (tip.contains("有误") || tip.contains("不正确") || tip.contains("密码错误") ||
+                            tip.contains("账号或密码") || tip.contains("用户名或密码") || tip.contains("不存在")) {
+                            throw InvalidCredentials(tip.ifBlank { "统一认证账号或密码不正确" })
+                        }
+                        throw WebRequired()
+                    }
+                }
             }
         }
         checkPage(!next.queryParameter("ticket").isNullOrBlank())

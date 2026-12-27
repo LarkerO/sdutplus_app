@@ -74,7 +74,7 @@ class AcademicReadOnlyDeviceTest {
                 user.studentId = login.studentId
                 user.studentName = login.studentName
                 user.isLoggedIn = true
-                user.savePasswordLogin(username, cookie, config.getString("password"))
+                user.saveCasLogin(username, cookie, config.getString("password"))
             }
             val storage = user.currentAccountStorageKey
             assertTrue("Password account must support normal session renewal", user.canAutoRelogin())

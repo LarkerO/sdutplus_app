@@ -103,6 +103,23 @@ class SdutCasTest {
         assertEquals(1, requests.count { it.method == "POST" })
     }
 
+    @Test fun explicitCredentialRejectionDoesNotTriggerWebFallback() = runBlocking {
+        val localRequests = mutableListOf<Request>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            localRequests += req
+            val response = Response.Builder().protocol(Protocol.HTTP_1_1).message("mock").request(req)
+            when {
+                localRequests.size == 1 -> response.code(302).header("Location", login).body("".toResponseBody()).build()
+                req.url.encodedPath.endsWith("checkNeedCaptcha.htl") -> response.code(200).body("""{"isNeed":false}""".toResponseBody()).build()
+                req.method == "POST" -> response.code(200).body("""<html><span id="showErrorTip">您提供的用户名或者密码有误</span></html>""".toResponseBody()).build()
+                else -> response.code(200).body("""<input value="abcdefghijklmnop" id="pwdEncryptSalt"><input name="execution" value="sample">""".toResponseBody()).build()
+            }
+        }.build()
+        val error = runCatching { SdutCas(client, MatchingMemoryCookieJar()).academicCookie("synthetic", "wrong-password") }.exceptionOrNull()
+        assertTrue(error is SdutCas.InvalidCredentials)
+    }
+
     @Test fun untrustedServiceIsRejectedBeforeOpeningLogin() {
         assertTrue(attempt(first = login.replace("jw.sdut.edu.cn", "example.org")).isFailure)
         assertEquals(1, requests.size)

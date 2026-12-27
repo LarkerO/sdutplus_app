@@ -7,33 +7,27 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
+import cn.bg7qvu.sdutplus.academic.AcademicGatewayFactory
+import cn.bg7qvu.sdutplus.academic.AcademicSystem
+import cn.bg7qvu.sdutplus.academic.academicType
+import cn.bg7qvu.sdutplus.login.SdutCas
+import cn.bg7qvu.sdutplus.manager.CasCredential
 import cn.bg7qvu.sdutplus.manager.UserManager
 import cn.bg7qvu.sdutplus.model.SchoolConfig
 import cn.bg7qvu.sdutplus.network.CourseApiClient
 import cn.bg7qvu.sdutplus.ui.screen.LoginScreen
 import cn.bg7qvu.sdutplus.ui.theme.CourseSelectorTheme
-import cn.bg7qvu.sdutplus.utils.CourseParser
-import cn.bg7qvu.sdutplus.login.PasswordLoginCallback
-import cn.bg7qvu.sdutplus.login.PasswordLoginGateway
-import cn.bg7qvu.sdutplus.login.PasswordLoginGatewayFactory
-import cn.bg7qvu.sdutplus.academic.AcademicGatewayFactory
-import cn.bg7qvu.sdutplus.academic.AcademicPasswordLoginGateway
-import cn.bg7qvu.sdutplus.academic.academicType
-import cn.bg7qvu.sdutplus.academic.plugin.AcademicProviderRegistry
-import cn.bg7qvu.sdutplus.AcademicWebViewActivity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.Call
-import okhttp3.Callback
-import okhttp3.Response
 import java.io.IOException
+import java.util.UUID
 
 class LoginActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: android.content.Context) {
@@ -42,23 +36,19 @@ class LoginActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "LoginActivity"
-        const val EXTRA_ACADEMIC_PASSWORD = "academic_password"
-        const val EXTRA_OPEN_PORTAL = "open_portal"
         const val EXTRA_RETURN_TO_CALLER = "return_to_caller"
     }
 
     private var isLoading by mutableStateOf(false)
     private var errorMessage by mutableStateOf<String?>(null)
-    private var cookieFromWebView by mutableStateOf("")
     private var academicWebPageUrl = ""
     private var academicValidationGeneration = 0
     private var isAutoValidating by mutableStateOf(false)
     private var selectedLoginSchool by mutableStateOf<SchoolConfig?>(null)
     private var loginContextRevision by mutableStateOf(0)
     private var manualLoginInteraction = false
-    private var validationCall: Call? = null
     private val validationAccounts = mutableMapOf<String, SchoolConfig>()
-    private var validationJob: kotlinx.coroutines.Job? = null
+    private var validationJob: Job? = null
 
     // Binding Dialog State
     private var showBindingManager by mutableStateOf(false)
@@ -69,61 +59,38 @@ class LoginActivity : ComponentActivity() {
     private var bindingUsedCount by mutableStateOf(0)
     private var bindingUsedNames by mutableStateOf<Set<String>>(emptySet())
     private var pendingCookie by mutableStateOf("")
-    private var pendingCas: cn.bg7qvu.sdutplus.manager.CasCredential? = null
-    private var pendingPasswordLogin by mutableStateOf(false)
-
-    // Password Login State
-    private var activePasswordLoginGateway: PasswordLoginGateway? = null
-    private var pendingPasswordSchool: SchoolConfig? = null
-    private var pendingPasswordUsername = ""
-    private var pendingPasswordValue = ""
-    private var captchaImageBytes by mutableStateOf<ByteArray?>(null)
+    private var pendingCas: CasCredential? = null
 
     private fun invalidateLoginAttempt() {
         loginContextRevision++
         academicValidationGeneration++
-        validationCall?.cancel(); validationCall = null
         validationJob?.cancel(); validationJob = null
         clearValidationSessions()
-        discardPendingPasswordLogin()
-        captchaImageBytes = null
+        pendingCas = null
         showBindingDialog = false
         pendingCookie = ""
-        cookieFromWebView = ""
         academicWebPageUrl = ""
         isLoading = false
         isAutoValidating = false
     }
 
-    // WebView result launcher
+    /** Auxiliary WebView launcher ONLY for unified-auth captcha / security challenges. */
     private val webViewLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == RESULT_OK) {
-            val cookie = result.data?.getStringExtra(CookieWebViewActivity.EXTRA_COOKIE_RESULT)
-            val gateway = activePasswordLoginGateway as? AcademicPasswordLoginGateway
-            if (gateway?.webLogin != null) {
-                val school = pendingPasswordSchool ?: return@registerForActivityResult
-                val page = result.data?.getStringExtra(AcademicWebViewActivity.EXTRA_PAGE_URL).orEmpty()
-                isLoading = true
-                lifecycleScope.launch {
-                    try {
-                        val identity = withContext(Dispatchers.IO) { gateway.resumeWebLogin(cookie.orEmpty(), page) }
-                        if (activePasswordLoginGateway !== gateway || selectedLoginSchool?.id != school.id) return@launch
-                        if (identity.status != cn.bg7qvu.sdutplus.academic.AcademicStatus.SUCCESS) throw IllegalStateException(identity.message.ifBlank { "学校尚未确认登录" })
-                        pendingPasswordLogin = true
-                        finishAcademicLogin(school, cookie.orEmpty(), identity.studentName, identity.studentId)
-                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    catch (e: Exception) { if (activePasswordLoginGateway === gateway) errorMessage = e.message ?: "网页登录未完成" }
-                    finally { if (activePasswordLoginGateway === gateway) isLoading = false }
-                }
+            val cas = pendingCas
+            val cookie = result.data?.getStringExtra(AcademicWebViewActivity.EXTRA_COOKIE_RESULT)
+            val school = selectedLoginSchool
+            if (cas == null || school == null || cookie.isNullOrBlank()) {
+                pendingCas = null
+                errorMessage = "网页辅助验证未完成，请重新输入统一认证账号和密码"
                 return@registerForActivityResult
             }
-            if (!cookie.isNullOrBlank()) {
-                cookieFromWebView = cookie
-                academicWebPageUrl = result.data?.getStringExtra(AcademicWebViewActivity.EXTRA_PAGE_URL).orEmpty()
-                handleLogin(cookie)
-            }
+            academicWebPageUrl = result.data?.getStringExtra(AcademicWebViewActivity.EXTRA_PAGE_URL).orEmpty()
+            validateWebVerifiedCasSession(school, cookie, cas)
+        } else {
+            pendingCas = null
         }
     }
 
@@ -131,28 +98,24 @@ class LoginActivity : ComponentActivity() {
         cn.bg7qvu.sdutplus.ui.theme.StartupLogoAnimation.install(this)
         super.onCreate(savedInstanceState)
         applyAdaptiveOrientation()
-        
-        // Initialize UserManager with context for SharedPreferences
+
         UserManager.getInstance().init(this)
         selectedLoginSchool = UserManager.getInstance().getSchoolById("sdut")
         manualLoginInteraction = savedInstanceState?.getBoolean("manual_login") ?: false
         loginContextRevision = savedInstanceState?.getInt("login_context_revision") ?: 0
-        if (savedInstanceState?.getBoolean("login_inflight") == true) errorMessage = "窗口已重建，上次登录已中断，请重试；不会自动重复提交。"
-        
+        if (savedInstanceState?.getBoolean("login_inflight") == true) {
+            errorMessage = "窗口已重建，上次登录已中断，请重试；不会自动重复提交。"
+        }
+
         lifecycleScope.launch {
-            // 🔧 关键修复：如果是为了“重新登录”而跳转过来的，不要执行自动登录检查
             val forceRelogin = intent.getBooleanExtra("force_relogin", false)
-            if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_OPEN_PORTAL, false)) {
-                manualLoginInteraction = true
-                openWebView()
-            } else if (forceRelogin) {
-                errorMessage = "请重新登录以继续使用"
+            if (forceRelogin) {
+                errorMessage = "请重新登录统一身份认证以继续使用"
             } else if (!manualLoginInteraction) {
-                // 检查是否有保存的有效登录状态
                 checkSavedLoginState()
             }
         }
-        
+
         setContent {
             CourseSelectorTheme {
                 LoginScreen(
@@ -163,30 +126,10 @@ class LoginActivity : ComponentActivity() {
                     selectedSchoolId = selectedLoginSchool?.id,
                     loginContextRevision = loginContextRevision,
                     onSchoolSelected = {},
-                    onLoginClick = { cookie ->
-                        handleLogin(cookie)
-                    },
-                    onOpenWebView = {
-                        manualLoginInteraction = true
-                        invalidateLoginAttempt()
-                        openWebView()
-                    },
                     onManageBindings = { manualLoginInteraction = true; showBindingManager = true },
-                    initialAcademicPassword = intent.getBooleanExtra(EXTRA_ACADEMIC_PASSWORD, false),
                     onCasLogin = ::handleCasLogin,
-                    onPasswordLogin = { username, password ->
-                        handlePasswordLogin(username, password)
-                    },
-                    captchaImageBytes = captchaImageBytes,
-                    onCaptchaSubmit = { code ->
-                        handleCaptchaSubmit(code)
-                    },
-                    onCaptchaRefresh = {
-                        refreshCaptcha()
-                    },
                     isLoading = isLoading || isAutoValidating,
                     errorMessage = if (isAutoValidating) "正在验证登录状态..." else errorMessage,
-                    cookieValue = cookieFromWebView,
                     showBindingDialog = showBindingDialog,
                     bindingStudentName = bindingStudentName,
                     bindingMaxStudents = bindingMaxStudents,
@@ -204,13 +147,13 @@ class LoginActivity : ComponentActivity() {
                         if (recorded) {
                             proceedToMain(UserManager.getInstance(), bindingStudentName, pendingCookie)
                         } else {
-                            discardPendingPasswordLogin()
+                            pendingCas = null
                             errorMessage = "该设备所有学校合计最多绑定 3 个学生账号"
                         }
                     },
                     onCancelBinding = {
                         showBindingDialog = false
-                        discardPendingPasswordLogin()
+                        pendingCas = null
                         errorMessage = "已取消，账号未绑定"
                     }
                 )
@@ -223,38 +166,29 @@ class LoginActivity : ComponentActivity() {
         outState.putString("login_school", selectedLoginSchool?.id)
         outState.putBoolean("manual_login", manualLoginInteraction)
         outState.putInt("login_context_revision", loginContextRevision)
-        outState.putBoolean("login_inflight", isLoading || captchaImageBytes != null)
+        outState.putBoolean("login_inflight", isLoading)
         super.onSaveInstanceState(outState)
     }
 
-    // 检查保存的登录状态，有 Cookie 直接进入主页面
     private fun checkSavedLoginState() {
         val userManager = UserManager.getInstance()
-        
-        if (userManager.hasSavedCookie() && userManager.currentSchool != null) {
-            Log.d(TAG, "发现保存的 Cookie，直接进入主页面")
-            
+        if (userManager.hasSavedCookie() && userManager.currentSchool != null && "cas" == userManager.loginMode) {
+            Log.d(TAG, "发现保存的统一认证会话，直接进入主页面")
             val savedCookie = userManager.savedCookie
             val currentSchool = userManager.currentSchool
-            
-            // 设置 Cookie 到 API Client
             CourseApiClient.getInstance().setCookie(currentSchool.baseUrl, savedCookie)
-            
-            // 直接跳转到主页面，不验证 Cookie
             userManager.isLoggedIn = true
-            
             Toast.makeText(
                 this@LoginActivity,
                 "欢迎回来，${userManager.studentName.ifEmpty { "同学" }}",
                 Toast.LENGTH_SHORT
             ).show()
-            
             startActivity(Intent(this@LoginActivity, MainActivity::class.java))
             finish()
         }
     }
 
-    private fun openWebView() {
+    private fun openVerificationWebView() {
         val currentSchool = selectedLoginSchool
         if (currentSchool != null && AcademicGatewayFactory.supports(currentSchool)) {
             val hosts = java.util.ArrayList<String>().apply {
@@ -262,258 +196,127 @@ class LoginActivity : ComponentActivity() {
                 addAll(currentSchool.allowedAcademicHosts)
             }
             val intent = Intent(this, AcademicWebViewActivity::class.java).apply {
-                val challenge = (activePasswordLoginGateway as? AcademicPasswordLoginGateway)?.webLogin
-                val start = challenge?.getString("url") ?: AcademicGatewayFactory.loginUrl(currentSchool)
+                val start = AcademicGatewayFactory.loginUrl(currentSchool)
                 val cookieTarget = currentSchool.fullBasePath.trimEnd('/') + "/"
-                val completion = challenge?.getString("completionUrl").orEmpty()
                 putExtra(AcademicWebViewActivity.EXTRA_START_URL, start)
                 putExtra(AcademicWebViewActivity.EXTRA_COOKIE_URL, cookieTarget)
-                putExtra(AcademicWebViewActivity.EXTRA_COMPLETION_URL, completion)
-                putExtra(AcademicWebViewActivity.EXTRA_SERVLET_SESSION, currentSchool.academicType() == cn.bg7qvu.sdutplus.academic.AcademicSystem.EAMS)
+                putExtra(AcademicWebViewActivity.EXTRA_COMPLETION_URL, "")
+                putExtra(AcademicWebViewActivity.EXTRA_SERVLET_SESSION, currentSchool.academicType() == AcademicSystem.EAMS)
                 putStringArrayListExtra(AcademicWebViewActivity.EXTRA_ALLOWED_HOSTS, hosts)
             }
             webViewLauncher.launch(intent)
             return
         }
-        errorMessage = "请重新打开山东理工大学统一认证"
+        pendingCas = null
+        errorMessage = "无法打开山东理工大学统一认证验证页"
     }
 
-    private fun handleLogin(cookieStr: String) {
-        discardPendingPasswordLogin()
-        val currentSchool = selectedLoginSchool
-        if (currentSchool == null) {
-            errorMessage = "请先选择学校"
-            return
-        }
-
-        if (cookieStr.isBlank()) {
-            errorMessage = "请输入 Cookie"
-            return
-        }
-
-        isLoading = true
-        errorMessage = null
-        pendingPasswordLogin = false
-
-        val attempt = ++academicValidationGeneration
-        lifecycleScope.launch {
-            if (attempt != academicValidationGeneration || selectedLoginSchool?.id != currentSchool.id || isFinishing || isDestroyed) return@launch
-            pendingPasswordLogin = false
-            performLoginValidation(currentSchool, cookieStr)
-        }
-    }
-    
-    private fun performLoginValidation(currentSchool: SchoolConfig, cookieStr: String) {
+    private fun validateWebVerifiedCasSession(currentSchool: SchoolConfig, cookieStr: String, cas: CasCredential) {
         val generation = ++academicValidationGeneration
-        validationCall?.cancel()
         validationJob?.cancel()
         clearValidationSessions()
-        val validationKey = "login-validation-" + java.util.UUID.randomUUID()
+        val validationKey = "login-validation-" + UUID.randomUUID()
         validationAccounts[validationKey] = currentSchool
-        val academicGateway = activePasswordLoginGateway as? AcademicPasswordLoginGateway
-        if (AcademicGatewayFactory.supports(currentSchool)) {
-            val username = pendingPasswordUsername.ifBlank {
-                runCatching { android.net.Uri.parse(academicWebPageUrl).getQueryParameter("xh") }.getOrNull().orEmpty()
+        isLoading = true
+        errorMessage = null
+        val fallbackId = runCatching { android.net.Uri.parse(academicWebPageUrl).getQueryParameter("xh") }
+            .getOrNull().orEmpty().ifBlank { cas.username }
+
+        validationJob = lifecycleScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    AcademicGatewayFactory.importCookie(currentSchool, validationKey, cookieStr, username = fallbackId)
+                    AcademicGatewayFactory.create(currentSchool, validationKey).validateSession()
+                }
             }
-            val pluginAuth = academicGateway?.completedPlugin != null
-            val key = if (pluginAuth && pendingPasswordLogin) AcademicGatewayFactory.accountKey(currentSchool, username) else validationKey
-            validationJob = lifecycleScope.launch {
-                val result = runCatching { withContext(Dispatchers.IO) {
-                    if (currentSchool.academicSystem == "auto" && !cn.bg7qvu.sdutplus.academic.plugin.AcademicProviderRegistry.hasBinding(currentSchool) && AcademicGatewayFactory.detect(currentSchool, key) == null)
-                        throw IllegalStateException("无法识别教务系统，请在学校配置中手动选择")
-                    if (!pluginAuth || !pendingPasswordLogin) AcademicGatewayFactory.importCookie(currentSchool, key, cookieStr, username = username)
-                    (academicGateway?.completedPlugin?.takeIf { pluginAuth && pendingPasswordLogin }
-                        ?: AcademicGatewayFactory.create(currentSchool, key)).validateSession()
-                } }
-                if (generation != academicValidationGeneration || selectedLoginSchool?.id != currentSchool.id) return@launch
-                result.onSuccess { identity ->
-                    if (identity.status != cn.bg7qvu.sdutplus.academic.AcademicStatus.SUCCESS) {
+            if (generation != academicValidationGeneration || selectedLoginSchool?.id != currentSchool.id || isFinishing || isDestroyed) return@launch
+            result.onSuccess { identity ->
+                if (identity.status != cn.bg7qvu.sdutplus.academic.AcademicStatus.SUCCESS) {
+                    isLoading = false
+                    pendingCas = null
+                    errorMessage = identity.message.ifBlank { "未能验证统一认证登录状态，请重试" }
+                } else {
+                    val id = identity.studentId.ifBlank { fallbackId }
+                    if (id.isBlank()) {
                         isLoading = false
-                        errorMessage = identity.message.ifBlank { "未能验证登录，请在教务网页完成登录后重试" }
-                        discardPendingPasswordLogin()
+                        pendingCas = null
+                        errorMessage = "已通过网页验证，但未识别到学号，请重试"
                     } else {
-                        val id = identity.studentId.ifBlank { academicGateway?.studentId.orEmpty() }.ifBlank { username }
-                        if (id.isBlank()) {
-                            isLoading = false
-                            errorMessage = "已登录，但未识别到学号，请使用密码登录或重新打开教务网页"
-                            discardPendingPasswordLogin()
-                        } else {
-                            UserManager.getInstance().updateSchoolConfig(currentSchool)
-                            finishAcademicLogin(currentSchool, cookieStr, identity.studentName.ifBlank { academicGateway?.studentName.orEmpty() }, id)
-                        }
+                        pendingCas = cas
+                        UserManager.getInstance().updateSchoolConfig(currentSchool)
+                        finishAcademicLogin(currentSchool, cookieStr, identity.studentName, id)
                     }
-                }.onFailure {
-                    if (it is kotlinx.coroutines.CancellationException) throw it
-                    isLoading = false
-                    errorMessage = it.message ?: "教务登录验证失败"
-                    discardPendingPasswordLogin()
                 }
+            }.onFailure {
+                if (it is CancellationException) throw it
+                isLoading = false
+                pendingCas = null
+                errorMessage = it.message ?: "统一认证验证失败"
             }
-            return
         }
-        // 1. Set Cookie
-        CourseApiClient.getInstance().setCookie(currentSchool.baseUrl, cookieStr.trim(), validationKey)
-
-        // 2. Validate Cookie
-        validationCall = CourseApiClient.getInstance().validateCookie(currentSchool, validationKey, object : Callback {
-            override fun onFailure(call: Call, e: IOException) {
-                runOnUiThread {
-                    if (generation != academicValidationGeneration || isFinishing || isDestroyed) return@runOnUiThread
-                    isLoading = false
-                    errorMessage = "网络请求失败: ${e.message}"
-                    discardPendingPasswordLogin()
-                }
-            }
-
-            override fun onResponse(call: Call, response: Response) {
-                val html = response.body?.string() ?: ""
-                
-                // 3. Logic to check success
-                val isLoginPage = html.contains("用户登录") ||
-                        html.contains("登 录") ||
-                        html.contains("统一身份认证") ||
-                        html.contains("请先登录")
-
-                val name = CourseParser.parseStudentName(html)
-                val studentId = CourseParser.parseStudentId(html)
-                val hasWelcomeSign = html.contains("欢迎您") ||
-                        html.contains("退出") ||
-                        html.contains("xsxxwh") ||
-                        html.contains("index_initMenu")
-
-                val success = !isLoginPage && (name != null || hasWelcomeSign)
-
-                runOnUiThread {
-                    if (generation != academicValidationGeneration || isFinishing || isDestroyed) return@runOnUiThread
-                    isLoading = false
-                    if (success) {
-                        val userManager = UserManager.getInstance()
-                        if (selectedLoginSchool?.id != currentSchool.id) {
-                            errorMessage = "学校已切换，请重新登录"
-                            discardPendingPasswordLogin()
-                            return@runOnUiThread
-                        }
-                        val studentNameParsed = name ?: "同学"
-                        val studentIdParsed = studentId ?: ""
-                        
-                        // 保存信息
-                        bindingStudentName = studentNameParsed
-                        bindingStudentId = studentIdParsed
-                        
-                        val maxStudents = cn.bg7qvu.sdutplus.manager.StudentLimitManager.MAX_STUDENTS
-                        val bindingCheck = cn.bg7qvu.sdutplus.manager.StudentLimitManager.checkCanUseStudent(
-                            context = this@LoginActivity,
-                            schoolId = currentSchool.id,
-                            studentName = studentNameParsed,
-                            studentId = studentIdParsed
-                        )
-
-                        if (!bindingCheck.allowed) {
-                            errorMessage = bindingCheck.reason
-                            discardPendingPasswordLogin()
-                            return@runOnUiThread
-                        }
-
-                        if (bindingCheck.alreadyBound) {
-                            proceedToMain(userManager, studentNameParsed, cookieStr)
-                            return@runOnUiThread
-                        }
-
-                        bindingStudentName = studentNameParsed
-                        bindingStudentId = studentIdParsed
-                        bindingMaxStudents = maxStudents
-                        bindingUsedNames = bindingCheck.usedNames
-                        bindingUsedCount = bindingCheck.usedCount
-                        pendingCookie = cookieStr
-                        showBindingDialog = true
-
-                    } else {
-                        discardPendingPasswordLogin()
-                        errorMessage = if (isLoginPage) {
-                            "Cookie 已过期或无效，请重新获取"
-                        } else {
-                            "无法解析页面，请检查 Cookie 格式"
-                        }
-                    }
-                }
-            }
-        })
     }
 
     private fun finishAcademicLogin(currentSchool: SchoolConfig, cookieStr: String, parsedName: String, parsedId: String) {
         val studentNameParsed = parsedName.ifBlank { "同学" }
-        val studentIdParsed = parsedId
         val userManager = UserManager.getInstance()
         bindingStudentName = studentNameParsed
-        bindingStudentId = studentIdParsed
+        bindingStudentId = parsedId
         val bindingCheck = cn.bg7qvu.sdutplus.manager.StudentLimitManager.checkCanUseStudent(
             context = this, schoolId = currentSchool.id,
-            studentName = studentNameParsed, studentId = studentIdParsed
+            studentName = studentNameParsed, studentId = parsedId
         )
         runOnUiThread {
             isLoading = false
             if (!bindingCheck.allowed) {
-                errorMessage = bindingCheck.reason; discardPendingPasswordLogin(); return@runOnUiThread
+                errorMessage = bindingCheck.reason
+                pendingCas = null
+                return@runOnUiThread
             }
             if (bindingCheck.alreadyBound) {
                 proceedToMain(userManager, studentNameParsed, cookieStr)
             } else {
-                bindingStudentName = studentNameParsed; bindingStudentId = studentIdParsed
+                bindingStudentName = studentNameParsed
+                bindingStudentId = parsedId
                 bindingMaxStudents = cn.bg7qvu.sdutplus.manager.StudentLimitManager.MAX_STUDENTS
-                bindingUsedNames = bindingCheck.usedNames; bindingUsedCount = bindingCheck.usedCount
-                pendingCookie = cookieStr; showBindingDialog = true
+                bindingUsedNames = bindingCheck.usedNames
+                bindingUsedCount = bindingCheck.usedCount
+                pendingCookie = cookieStr
+                showBindingDialog = true
             }
         }
     }
-    
-    /**
-     * 登录成功后进入主界面
-     */
+
     private fun proceedToMain(userManager: UserManager, studentName: String, cookieStr: String) {
-        if (pendingPasswordLogin) {
-            val passwordSchool = pendingPasswordSchool
-            if (passwordSchool == null || selectedLoginSchool?.id != passwordSchool.id) {
-                errorMessage = "学校已切换，请重新登录"
-                discardPendingPasswordLogin()
-                return
-            }
+        val cas = pendingCas
+        if (cas == null) {
+            errorMessage = "缺少统一认证凭据，请重新输入账号密码登录"
+            return
         }
         synchronized(cn.bg7qvu.sdutplus.manager.StudentLimitManager) {
             val school = selectedLoginSchool ?: return
             if (!cn.bg7qvu.sdutplus.manager.StudentLimitManager.recordStudent(this, school.id, school.name, studentName, bindingStudentId)) {
                 errorMessage = "名额不足，请管理本机绑定后重试"
-                discardPendingPasswordLogin()
+                pendingCas = null
                 return
             }
-        userManager.currentSchool = selectedLoginSchool ?: return
-        userManager.isLoggedIn = true
-        userManager.studentId = bindingStudentId
-        userManager.studentName = studentName
-        
-        val cas = pendingCas
-        if (cas != null) {
+            userManager.currentSchool = school
+            userManager.isLoggedIn = true
+            userManager.studentId = bindingStudentId
+            userManager.studentName = studentName
+
             if (!userManager.saveCasLogin(cas.username, cookieStr.trim(), cas.password)) {
                 Toast.makeText(this, "本机无法加密保存账号密码，本次仅保存登录会话", Toast.LENGTH_LONG).show()
             }
-        } else if (pendingPasswordLogin) {
-            userManager.savePasswordLogin(
-                pendingPasswordUsername,
-                cookieStr.trim(),
-                pendingPasswordValue
-            )
-        } else {
-            userManager.saveCookieLogin(cookieStr.trim())
         }
-        }
-        discardPendingPasswordLogin()
-        Log.d(TAG, "Cookie 已保存，下次可自动登录")
-        
+        pendingCas = null
+        Log.d(TAG, "统一认证凭据与会话已保存")
+
         Toast.makeText(
             this@LoginActivity,
             "登录成功！欢迎 $studentName",
             Toast.LENGTH_SHORT
         ).show()
-        
+
         if (intent.getBooleanExtra(EXTRA_RETURN_TO_CALLER, false)) {
             setResult(RESULT_OK)
         } else {
@@ -521,8 +324,6 @@ class LoginActivity : ComponentActivity() {
         }
         finish()
     }
-
-    // ============ 密码登录 ============
 
     private fun handleCasLogin(username: String, password: String) {
         val school = selectedLoginSchool ?: return
@@ -532,13 +333,19 @@ class LoginActivity : ComponentActivity() {
         val generation = academicValidationGeneration
         val sessions = UserManager.getInstance().sessionState
         val expected = sessions.token
+        val credential = CasCredential(username, password)
         isLoading = true
         errorMessage = null
         validationJob = lifecycleScope.launch {
+            var authFailure: Exception? = null
             val verified = try {
-                cn.bg7qvu.sdutplus.login.SdutCas().login(school, username, password)
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { null }
+                SdutCas().login(school, username, password)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                authFailure = e
+                null
+            }
             if (generation != academicValidationGeneration || isFinishing || isDestroyed) return@launch
             isLoading = false
             if (!sessions.isCurrent(expected)) {
@@ -546,208 +353,26 @@ class LoginActivity : ComponentActivity() {
                 return@launch
             }
             if (verified == null) {
-                errorMessage = "统一认证未完成，请在学校网页核对账号并完成验证。"
-                openWebView()
+                when (val err = authFailure) {
+                    is SdutCas.InvalidCredentials -> {
+                        pendingCas = null
+                        errorMessage = err.message ?: "统一认证账号或密码不正确"
+                    }
+                    is IOException -> {
+                        pendingCas = null
+                        errorMessage = "网络连接失败，请检查网络后重试"
+                    }
+                    else -> {
+                        pendingCas = credential
+                        errorMessage = "本次统一认证需要验证码或安全校验，请在学校网页完成验证。"
+                        openVerificationWebView()
+                    }
+                }
                 return@launch
             }
-            pendingCas = cn.bg7qvu.sdutplus.manager.CasCredential(username, password)
+            pendingCas = credential
             finishAcademicLogin(school, verified.cookie, verified.name, verified.id)
         }
-    }
-
-    private fun handlePasswordLogin(username: String, password: String) {
-        val school = selectedLoginSchool
-        Log.d(TAG, "handlePasswordLogin: school=${school?.name}, baseUrl=${school?.getBaseUrl()}, fullPath=${school?.getFullBasePath()}")
-        if (school == null) {
-            errorMessage = "请先选择学校"
-            return
-        }
-        if (username.isBlank() || password.isBlank()) {
-            errorMessage = "请输入学号和密码"
-            return
-        }
-
-        isLoading = true
-        errorMessage = null
-        captchaImageBytes = null
-
-        pendingPasswordUsername = username
-        pendingPasswordValue = password
-        pendingPasswordSchool = school
-        activePasswordLoginGateway?.clearSensitiveState()
-        val gateway = try { PasswordLoginGatewayFactory.create(school) } catch (error: Exception) {
-            isLoading = false
-            errorMessage = error.message ?: "无法加载学校适配，请检查学校插件"
-            discardPendingPasswordLogin()
-            return
-        }
-        activePasswordLoginGateway = gateway
-
-        gateway.login(school, username, password, object : PasswordLoginCallback {
-            override fun onSuccess(cookie: String) {
-                runOnUiThread {
-                    if (activePasswordLoginGateway !== gateway || isFinishing || isDestroyed) return@runOnUiThread
-                    if (selectedLoginSchool?.id != school.id) {
-                        isLoading = false
-                        errorMessage = "学校已切换，请重新登录"
-                        discardPendingPasswordLogin()
-                        return@runOnUiThread
-                    }
-                    gateway.clearSensitiveState()
-                    isLoading = false
-                    Log.d(TAG, "密码登录成功")
-                    pendingPasswordLogin = true
-                    // 复用现有验证流程
-                    lifecycleScope.launch {
-                        if (activePasswordLoginGateway === gateway && !isFinishing && !isDestroyed) performLoginValidation(school, cookie)
-                    }
-                }
-            }
-
-            override fun onCaptchaRequired(imageBytes: ByteArray) {
-                runOnUiThread {
-                    if (activePasswordLoginGateway !== gateway || isFinishing || isDestroyed) return@runOnUiThread
-                    isLoading = false
-                    captchaImageBytes = imageBytes
-                    Log.d(TAG, "Captcha received: ${imageBytes.size} bytes, dialog should show")
-                }
-            }
-
-            override fun onCaptchaInvalid() {
-                runOnUiThread {
-                    if (activePasswordLoginGateway !== gateway || isFinishing || isDestroyed) return@runOnUiThread
-                    isLoading = false
-                    errorMessage = "验证码错误，请重新输入"
-                    refreshCaptcha()
-                }
-            }
-
-            override fun onInvalidCredentials() {
-                runOnUiThread {
-                    if (activePasswordLoginGateway !== gateway || isFinishing || isDestroyed) return@runOnUiThread
-                    isLoading = false
-                    errorMessage = "用户名或密码不正确"
-                    discardPendingPasswordLogin()
-                    Log.d(TAG, "onInvalidCredentials called")
-                }
-            }
-
-            override fun onError(message: String) {
-                runOnUiThread {
-                    if (activePasswordLoginGateway !== gateway || isFinishing || isDestroyed) return@runOnUiThread
-                    isLoading = false
-                    errorMessage = message
-                    discardPendingPasswordLogin()
-                    Log.e(TAG, "onError called: $message")
-                }
-            }
-
-            override fun onWebLoginRequired(message: String) {
-                runOnUiThread {
-                    if (activePasswordLoginGateway !== gateway || isFinishing || isDestroyed) return@runOnUiThread
-                    isLoading = false
-                    errorMessage = message
-                    UserManager.getInstance().updateSchoolConfig(school)
-                    if ((activePasswordLoginGateway as? AcademicPasswordLoginGateway)?.webLogin == null) discardPendingPasswordLogin()
-                    openWebView()
-                }
-            }
-        })
-    }
-
-    private fun handleCaptchaSubmit(code: String) {
-        isLoading = true
-        errorMessage = null
-        // 不清除 captchaImageBytes，保持弹窗可见直到收到响应
-
-        val gateway = activePasswordLoginGateway
-        if (gateway == null) {
-            isLoading = false
-            errorMessage = "登录会话已失效，请重新登录"
-            return
-        }
-        gateway.submitCaptcha(code, object : PasswordLoginCallback {
-            override fun onSuccess(cookie: String) {
-                Log.d(TAG, "Captcha submit: login SUCCESS")
-                runOnUiThread {
-                    if (activePasswordLoginGateway !== gateway || isFinishing || isDestroyed) return@runOnUiThread
-                    gateway.clearSensitiveState()
-                    isLoading = false
-                    captchaImageBytes = null  // 成功时清除
-                    val school = pendingPasswordSchool
-                    if (school == null || selectedLoginSchool?.id != school.id) {
-                        errorMessage = "学校已切换，请重新登录"
-                        discardPendingPasswordLogin()
-                        return@runOnUiThread
-                    }
-                    pendingPasswordLogin = true
-                    lifecycleScope.launch {
-                        if (activePasswordLoginGateway === gateway && !isFinishing && !isDestroyed) performLoginValidation(school, cookie)
-                    }
-                }
-            }
-
-            override fun onCaptchaRequired(imageBytes: ByteArray) {
-                Log.d(TAG, "Captcha submit: server returned new captcha, size=${imageBytes.size}")
-                runOnUiThread {
-                    if (activePasswordLoginGateway !== gateway || isFinishing || isDestroyed) return@runOnUiThread
-                    isLoading = false
-                    captchaImageBytes = imageBytes  // 刷新图片
-                }
-            }
-
-            override fun onCaptchaInvalid() {
-                Log.d(TAG, "Captcha submit: captcha INVALID")
-                runOnUiThread {
-                    if (activePasswordLoginGateway !== gateway || isFinishing || isDestroyed) return@runOnUiThread
-                    isLoading = false
-                    errorMessage = "验证码错误，请重新输入"
-                    refreshCaptcha()
-                }
-            }
-
-            override fun onInvalidCredentials() {
-                Log.d(TAG, "Captcha submit: INVALID credentials")
-                runOnUiThread {
-                    if (activePasswordLoginGateway !== gateway || isFinishing || isDestroyed) return@runOnUiThread
-                    isLoading = false
-                    errorMessage = "用户名或密码不正确"
-                    captchaImageBytes = null
-                    discardPendingPasswordLogin()
-                }
-            }
-
-            override fun onError(message: String) {
-                Log.e(TAG, "Captcha submit error: $message")
-                runOnUiThread {
-                    if (activePasswordLoginGateway !== gateway || isFinishing || isDestroyed) return@runOnUiThread
-                    isLoading = false
-                    captchaImageBytes = null
-                    errorMessage = message
-                    discardPendingPasswordLogin()
-                }
-            }
-        })
-    }
-
-    private fun refreshCaptcha() {
-        val gateway = activePasswordLoginGateway ?: return
-        gateway.refreshCaptcha { bytes ->
-            runOnUiThread {
-                if (activePasswordLoginGateway !== gateway || isFinishing || isDestroyed) return@runOnUiThread
-                if (bytes != null) captchaImageBytes = bytes
-            }
-        }
-    }
-
-    private fun discardPendingPasswordLogin() {
-        pendingCas = null
-        activePasswordLoginGateway?.clearSensitiveState()
-        activePasswordLoginGateway = null
-        pendingPasswordSchool = null
-        pendingPasswordUsername = ""
-        pendingPasswordValue = ""
-        pendingPasswordLogin = false
     }
 
     private fun clearValidationSessions() {
@@ -760,10 +385,9 @@ class LoginActivity : ComponentActivity() {
 
     override fun onDestroy() {
         academicValidationGeneration++
-        validationCall?.cancel()
         validationJob?.cancel()
         clearValidationSessions()
-        discardPendingPasswordLogin()
+        pendingCas = null
         super.onDestroy()
     }
 }

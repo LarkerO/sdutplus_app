@@ -307,8 +307,6 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
             noticeModel.notices.dismiss(session.token)
             relogin.launch(Intent(fragmentActivity, LoginActivity::class.java).apply {
                 putExtra("force_relogin", true)
-                putExtra(LoginActivity.EXTRA_OPEN_PORTAL, UserManager.getInstance().loginMode == "cas" &&
-                    UserManager.getInstance().currentCasCredential() == null)
                 putExtra(LoginActivity.EXTRA_RETURN_TO_CALLER, true)
             })
         }
@@ -572,11 +570,9 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
                               val route = routes.getOrElse(page) { PluginPages.registry.fallback() }
                               val academicPage = route in setOf("app.grades", "app.schedule")
                               if (!hasAccount && route != "app.settings") {
-                                  SignedOutPage(route) { method ->
+                                  SignedOutPage(route) {
                                       relogin.launch(Intent(fragmentActivity, LoginActivity::class.java).apply {
                                           putExtra(LoginActivity.EXTRA_RETURN_TO_CALLER, true)
-                                          putExtra(LoginActivity.EXTRA_ACADEMIC_PASSWORD, method == SignInMethod.Academic)
-                                          putExtra(LoginActivity.EXTRA_OPEN_PORTAL, method == SignInMethod.Web)
                                       })
                                   }
                               } else savedPages.SaveableStateProvider(route) {

@@ -168,7 +168,7 @@ fun SettingsRoute(
             .map { it.key }
             .toSet()
         currentAccountKey = userManager.currentAccountKey
-        canRefreshCookie = userManager.loginMode in setOf("password", "cas")
+        canRefreshCookie = userManager.loginMode == "cas" && userManager.currentCasCredential() != null
         quotaInfo = if (isSuper) {
             "无限制"
         } else {
@@ -1005,6 +1005,5 @@ fun SimpleConfirmDialog(
 
 private fun UserManager.AccountRecord.loginMethodLabel() = when (loginMode) {
     "cas" -> "统一认证"
-    "password" -> "教务密码"
-    else -> "Cookie 登录"
+    else -> "旧版会话（需重新统一认证）"
 }

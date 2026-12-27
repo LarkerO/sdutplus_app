@@ -80,11 +80,6 @@
             android:configChanges="uiMode"
             android:exported="false" />
         <activity
-            android:name=".CookieWebViewActivity"
-            android:configChanges="uiMode"
-            android:exported="false"
-            android:windowSoftInputMode="adjustResize" />
-        <activity
             android:name=".AcademicWebViewActivity"
             android:configChanges="uiMode"
             android:process=":academic_webview"
