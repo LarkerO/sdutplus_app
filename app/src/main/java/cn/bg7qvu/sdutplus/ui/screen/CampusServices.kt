@@ -72,36 +72,28 @@ internal fun CampusServices(account: String) {
     var managingLightApp by remember(account) { mutableStateOf<LightAppItem?>(null) }
     val sports = LocalSports.current
     val context = LocalContext.current
-    val tabs = listOf("体测", "校园跑", "宿舍", "其他")
+    val tabs = listOf("常用", "体育", "宿舍")
     var selected by rememberSaveable(account) { mutableIntStateOf(0) }
-    val (lysoftController, lysoftState) = rememberLysoftController(account, autoSync = selected == 3)
+    val activeTab = selected.coerceIn(0, tabs.lastIndex)
+    val (lysoftController, lysoftState) = rememberLysoftController(account, autoSync = activeTab == 0)
     val triggerRelogin = triggerUnifiedAuthRecovery()
     val lists = tabs.map { rememberLazyListState() }
     GlassPageScaffold("功能", subtitle = "校园服务") { padding ->
         Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())
             .wrapContentWidth().widthIn(max = 680.dp).padding(horizontal = PagePadding)) {
-            LiquidSegmentedControl(tabs, selected, { selected = it }, Modifier.fillMaxWidth(),
+            LiquidSegmentedControl(tabs, activeTab, { selected = it }, Modifier.fillMaxWidth(),
                 refractLabels = false, stableLabelRefraction = true)
-            LazyColumn(Modifier.fillMaxSize(), state = lists[selected],
+            LazyColumn(Modifier.fillMaxSize(), state = lists[activeTab],
                 contentPadding = PaddingValues(top = SectionSpacing, bottom = padding.calculateBottomPadding() + 32.dp),
                 verticalArrangement = Arrangement.spacedBy(SectionSpacing)) {
-                when (selected) {
+                when (activeTab) {
                     0 -> {
-                        if (sports.report != null) {
-                            item { LocalSports.current.report?.let { SportsSection("体测预约", it, "booking") } }
-                            item { SportsSummary() }
-                        }
-                        item {
-                            InsetGroupedSection(header = "智慧体育") {
-                                InsetGroupedRow("体测预约与改约", subtitle = "HTTP 未加密 · 登录官网后点击同步",
-                                    onClick = { portal = HTTP_SPORTS })
-                                InsetGroupedRow("清除体育登录与数据", showDivider = false, onClick = { clear = true })
-                            }
-                        }
-                    }
-                    1 -> item { CampusRunPanel(account, sports.running) }
-                    2 -> item { DormRecordsPanel(account, sports.dorm) }
-                    3 -> {
+                        lightAppsDirectoryItems(
+                            state = lysoftState,
+                            controller = lysoftController,
+                            onManageApp = { managingLightApp = it },
+                            onReloginUnified = triggerRelogin
+                        )
                         item(key = "builtin-academic-library") {
                             InsetGroupedSection(header = "教务") {
                                 InsetGroupedRow("教学执行计划查看", subtitle = "课程列表、修读要求与计划 PDF · 复用教务登录",
@@ -115,13 +107,22 @@ internal fun CampusServices(account: String) {
                             Text("没有权限？请在学习通检查绑定单位是否包含「山东理工大学图书馆」，绑定后重新登录。",
                                 Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
                         }
-                        lightAppsDirectoryItems(
-                            state = lysoftState,
-                            controller = lysoftController,
-                            onManageApp = { managingLightApp = it },
-                            onReloginUnified = triggerRelogin
-                        )
                     }
+                    1 -> {
+                        item(key = "sports-campus-run") { CampusRunPanel(account, sports.running) }
+                        if (sports.report != null) {
+                            item(key = "sports-booking") { LocalSports.current.report?.let { SportsSection("体测预约", it, "booking") } }
+                            item(key = "sports-summary") { SportsSummary() }
+                        }
+                        item(key = "sports-actions") {
+                            InsetGroupedSection(header = "智慧体育") {
+                                InsetGroupedRow("体测预约与改约", subtitle = "HTTP 未加密 · 登录官网后点击同步",
+                                    onClick = { portal = HTTP_SPORTS })
+                                InsetGroupedRow("清除体育登录与数据", showDivider = false, onClick = { clear = true })
+                            }
+                        }
+                    }
+                    2 -> item(key = "dorm-records") { DormRecordsPanel(account, sports.dorm) }
                 }
             }
         }

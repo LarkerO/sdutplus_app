@@ -116,7 +116,7 @@ fun rememberLysoftController(
 }
 
 /**
- * LazyColumn items for `[功能][其他]` (`CampusServices.kt` tab index 3), merging
+ * LazyColumn items for `[功能][常用]` (`CampusServices.kt` tab index 0), merging
  * `MobileSDUTLite`'s home service directory (`常用服务`, search, refresh, categorized `全部服务`)
  * with unified authentication auto-renewal.
  */
