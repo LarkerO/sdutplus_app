@@ -294,6 +294,13 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
     val isRecovering = sessionFeedback && session.expired && !isTokenExpired
     val noticeModel: SessionNoticeViewModel = viewModel()
     val sessionNotice by noticeModel.notices.state.collectAsState()
+    var showColdStartPrompt by remember {
+        mutableStateOf(cn.bg7qvu.sdutplus.ui.system.FirstColdStartPolicy.shouldShow(context))
+    }
+    val x5EngineStatus by cn.bg7qvu.sdutplus.webview.OfflineX5Engine.status.collectAsState()
+    val hasUnifiedCredential = remember(currentAccountStorageKey, session.token) {
+        user.currentCasCredential() != null
+    }
     var foreground by remember { mutableStateOf(fragmentActivity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     val relogin = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == android.app.Activity.RESULT_OK) {
@@ -328,8 +335,12 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
             launch { cn.bg7qvu.sdutplus.study.LearningSync.run(context.applicationContext, false) }
         }
     }
-    LaunchedEffect(session, isTokenExpired, foreground, dialogHostState.hasBlockingSurface) {
-        noticeModel.notices.update(session, isTokenExpired, foreground && !dialogHostState.hasBlockingSurface)
+    LaunchedEffect(session, isTokenExpired, foreground, dialogHostState.hasBlockingSurface, showColdStartPrompt) {
+        noticeModel.notices.update(
+            session,
+            isTokenExpired,
+            foreground && !dialogHostState.hasBlockingSurface && !showColdStartPrompt
+        )
     }
 
     // 底栏滚动最小化：捕获页面内任意滚动的方向（nested scroll 冒泡，页面零改动）
@@ -413,6 +424,7 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
             .any { route -> registeredPages.any { it.id == route && it.renderer == "web" } }
         val modalOverlayActive = dialogHostState.currentDialog != null ||
             dialogHostState.pageProgress > 0.001f ||
+            showColdStartPrompt ||
             (!session.expired && updateState.showDialog()) ||
             (sessionNotice.token == session.token && sessionNotice.visible && isTokenExpired)
         // 仅在完整模式且弹窗/模态浮层展示期间按需捕获页面内容；日常滚动与切页直接采样静态壁纸，
@@ -648,11 +660,32 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
                 state = dialogHostState,
                 modifier = Modifier.fillMaxSize()
             )
-            if (!session.expired && updateState.showDialog()) {
+            if (showColdStartPrompt) {
+                cn.bg7qvu.sdutplus.ui.system.FirstColdStartPrompt(
+                    hasUnifiedCredential = hasUnifiedCredential,
+                    engineStatus = x5EngineStatus,
+                    onLater = {
+                        cn.bg7qvu.sdutplus.ui.system.FirstColdStartPolicy.markSeen(context)
+                        showColdStartPrompt = false
+                    },
+                    onRelogin = {
+                        cn.bg7qvu.sdutplus.ui.system.FirstColdStartPolicy.markSeen(context)
+                        showColdStartPrompt = false
+                        relogin.launch(Intent(fragmentActivity, LoginActivity::class.java).apply {
+                            if (hasAccount) putExtra("force_relogin", true)
+                            putExtra(LoginActivity.EXTRA_RETURN_TO_CALLER, true)
+                        })
+                    },
+                    onRestart = {
+                        showColdStartPrompt = false
+                        cn.bg7qvu.sdutplus.ui.system.FirstColdStartPolicy.restartApplication(fragmentActivity)
+                    }
+                )
+            } else if (!session.expired && updateState.showDialog()) {
                 UpdateDialog(onDismiss = { updateState.dismiss() })
             }
 
-            if (sessionNotice.token == session.token && sessionNotice.visible && isTokenExpired) {
+            if (!showColdStartPrompt && sessionNotice.token == session.token && sessionNotice.visible && isTokenExpired) {
                 key(session.token) {
                     cn.bg7qvu.sdutplus.ui.system.SessionExpiryPrompt(
                         hasCachedContent = pageData.hasCachedContent,

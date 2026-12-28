@@ -111,7 +111,7 @@ object OfflineX5Engine {
                 Log.i(TAG, "Offline X5 install finished: stateCode=$stateCode")
                 val ver = runCatching { QbSdk.getTbsVersion(appContext) }.getOrDefault(0)
                 _status.update { it.copy(tbsVersion = ver, offlineInstallCode = stateCode) }
-                if (stateCode == 200) {
+                if (stateCode == 200 && cn.bg7qvu.sdutplus.ui.system.FirstColdStartPolicy.hasSeen(appContext)) {
                     mainHandler.post {
                         Toast.makeText(appContext, "离线 X5 内核安装完成，重启应用后生效", Toast.LENGTH_SHORT).show()
                     }
