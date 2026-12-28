@@ -265,14 +265,39 @@ public class UserManager {
         boolean stored = CasCredential.load(appContext, key) != null;
         appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().remove("casPaused:" + key).apply();
         saveBrowserSession(cookie, stored ? "cas" : "cookie");
+        if (stored) {
+            cn.bg7qvu.sdutplus.study.EnergyAuth.clearPauseForAccount(appContext, getCurrentAccountStorageKey());
+        }
         return stored;
     }
 
     public CasCredential currentCasCredential() {
-        if (appContext == null || !"cas".equals(getLoginMode()) || currentSchool == null) return null;
+        if (appContext == null || currentSchool == null) return null;
         String key = getCurrentAccountKey();
-        if (appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean("casPaused:" + key, false)) return null;
-        return CasCredential.load(appContext, key);
+        if (key.isEmpty()) return null;
+        SharedPreferences prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        if (prefs.getBoolean("casPaused:" + key, false)) return null;
+        CasCredential credential = CasCredential.load(appContext, key);
+        if (credential == null && studentId != null && !studentId.trim().isEmpty()) {
+            String studentKey = buildAccountKey(currentSchool, "", studentId, "");
+            if (!studentKey.isEmpty() && !studentKey.equals(key)) {
+                if (prefs.getBoolean("casPaused:" + studentKey, false)) return null;
+                credential = CasCredential.load(appContext, studentKey);
+            }
+        }
+        if (credential != null && !"cas".equals(getLoginMode())) {
+            prefs.edit().putString(KEY_LOGIN_MODE, "cas").apply();
+            List<AccountRecord> records = loadAccountRecords();
+            boolean updated = false;
+            for (AccountRecord record : records) {
+                if (key.equals(record.key) && !"cas".equals(record.loginMode)) {
+                    record.loginMode = "cas";
+                    updated = true;
+                }
+            }
+            if (updated) saveAccountRecords(records);
+        }
+        return credential;
     }
 
     public void pauseCasRenewal(SessionToken expected) {
@@ -392,7 +417,7 @@ public class UserManager {
 
     /** 是否可以通过统一认证凭据自动刷新会话 */
     public boolean canAutoRelogin() {
-        return "cas".equals(getLoginMode()) && currentCasCredential() != null && currentSchool != null;
+        return currentSchool != null && currentCasCredential() != null;
     }
 
     public String getUsername() {

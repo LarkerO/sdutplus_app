@@ -72,6 +72,15 @@ object X5ProfileCookies {
         return "${parsed.scheme}://${parsed.host.lowercase()}$portPart"
     }
 
+    private fun normalizeCookieUrl(url: String): String {
+        val parsed = url.toHttpUrlOrNull() ?: return url
+        val defaultPort = (parsed.isHttps && parsed.port == 443) || (!parsed.isHttps && parsed.port == 80)
+        val portPart = if (defaultPort) "" else ":${parsed.port}"
+        val path = parsed.encodedPath.ifBlank { "/" }
+        val query = parsed.encodedQuery?.let { "?$it" }.orEmpty()
+        return "${parsed.scheme}://${parsed.host.lowercase()}$portPart$path$query"
+    }
+
     /**
      * Activate [profile] in X5's [CookieManager] for the given [origins].
      * If a different profile previously owned any of these hosts, expires old host cookies first
@@ -108,11 +117,12 @@ object X5ProfileCookies {
                 val keys = vault.keys()
                 while (keys.hasNext()) {
                     val storedUrl = keys.next()
+                    val cookieTarget = normalizeCookieUrl(storedUrl)
                     val cookiesArr = vault.optJSONArray(storedUrl) ?: continue
                     for (i in 0 until cookiesArr.length()) {
                         val setCookie = cookiesArr.optString(i)
                         if (setCookie.isNotBlank()) {
-                            cm.setCookie(storedUrl, setCookie)
+                            cm.setCookie(cookieTarget, setCookie)
                         }
                     }
                 }
@@ -146,11 +156,25 @@ object X5ProfileCookies {
                     owners.put(host, profile)
                     ownersChanged = true
                 }
-                val header = cm.getCookie(rawUrl).orEmpty().trim()
+                val header = cm.getCookie(normalizeCookieUrl(rawUrl)).orEmpty().trim()
                 if (header.isNotEmpty()) {
+                    val previousAttrs = linkedMapOf<String, String>()
+                    val existing = vault.optJSONArray(origin)
+                    if (existing != null) {
+                        for (i in 0 until existing.length()) {
+                            val entry = existing.optString(i)
+                            val name = entry.substringBefore('=').trim().lowercase()
+                            val attrs = entry.substringAfter(';', "").trim()
+                            if (name.isNotEmpty() && attrs.isNotEmpty()) {
+                                previousAttrs[name] = attrs
+                            }
+                        }
+                    }
                     val list = JSONArray()
                     header.split(';').map { it.trim() }.filter { it.contains('=') }.forEach { pair ->
-                        list.put("$pair; Path=/")
+                        val name = pair.substringBefore('=').trim().lowercase()
+                        val preserved = previousAttrs[name]?.takeIf { it.isNotBlank() } ?: "Path=/"
+                        list.put("$pair; $preserved")
                     }
                     vault.put(origin, list)
                 }
@@ -162,6 +186,7 @@ object X5ProfileCookies {
 
     fun setCookie(context: Context, profile: String, url: String, setCookieHeader: String) {
         val origin = canonicalOrigin(url) ?: url
+        val cookieUrl = normalizeCookieUrl(url)
         val host = url.toHttpUrlOrNull()?.host?.lowercase()
         val cookieName = setCookieHeader.substringBefore('=').trim()
         if (cookieName.isEmpty()) return
@@ -196,30 +221,48 @@ object X5ProfileCookies {
             runCatching {
                 val cm = CookieManager.getInstance()
                 cm.setAcceptCookie(true)
-                cm.setCookie(url, setCookieHeader)
+                cm.setCookie(cookieUrl, setCookieHeader)
                 cm.flush()
             }
         }
     }
 
     suspend fun setCookieAsync(context: Context, profile: String, url: String, setCookieHeader: String): Boolean {
+        val cookieName = setCookieHeader.substringBefore('=').trim()
+        if (cookieName.isEmpty()) return false
         setCookie(context, profile, url, setCookieHeader)
         val cm = runCatching { CookieManager.getInstance() }.getOrNull() ?: return true
+        val cookieUrl = normalizeCookieUrl(url)
         val host = url.toHttpUrlOrNull()?.host?.lowercase()
         val activeForProfile = synchronized(lock) {
             host != null && readOwnersLocked(context).optString(host, "") == profile
         }
         if (!activeForProfile) return true
-        return suspendCancellableCoroutine { cont ->
-            try {
-                cm.setCookie(url, setCookieHeader) { accepted ->
-                    runCatching { cm.flush() }
-                    if (cont.isActive) cont.resume(accepted ?: true)
+        // TBS CookieManager.setCookie(url, value, ValueCallback) queues without firing the callback
+        // while X5 core is mid-init, and skips syncing fallback sys WebView instances. Bound the wait
+        // on the main thread and ensure the 2-arg setCookie + flush path is always committed.
+        val callbackResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+            kotlinx.coroutines.withTimeoutOrNull(1500L) {
+                suspendCancellableCoroutine<Boolean> { cont ->
+                    try {
+                        cm.setCookie(cookieUrl, setCookieHeader) { accepted ->
+                            runCatching { cm.flush() }
+                            if (cont.isActive) cont.resume(accepted ?: true)
+                        }
+                    } catch (_: Exception) {
+                        if (cont.isActive) cont.resume(true)
+                    }
                 }
-            } catch (_: Exception) {
-                if (cont.isActive) cont.resume(true)
             }
         }
+        if (callbackResult == null) {
+            runCatching {
+                cm.setAcceptCookie(true)
+                cm.setCookie(cookieUrl, setCookieHeader)
+                cm.flush()
+            }
+        }
+        return callbackResult ?: true
     }
 
     /**

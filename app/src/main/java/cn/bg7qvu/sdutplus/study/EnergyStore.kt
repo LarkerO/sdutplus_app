@@ -85,10 +85,10 @@ internal object EnergyStore {
                 if (!valid()) break
                 if (!manual && System.currentTimeMillis() - old.updated in 0 until 3600000L) continue
                 val meter = try {
-                    if (loginRequired) old.copy(failed = true) else {
+                    if (loginRequired) old.copy(failed = true) else withContext(Dispatchers.Main.immediate) {
                         val browser = EnergyBrowser(energyView(c.applicationContext, account))
                         try {
-                            browser.flow.query(c, token, old.choices).reading(old.choices)
+                            browser.flow.query(c, token, old.choices, manual = manual).reading(old.choices)
                         } finally { browser.close() }
                     }
                 } catch (e: CancellationException) { throw e }

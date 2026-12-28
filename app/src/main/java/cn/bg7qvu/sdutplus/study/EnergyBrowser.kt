@@ -10,6 +10,8 @@ import com.tencent.smtt.sdk.CookieManager
 import com.tencent.smtt.sdk.WebView
 import com.tencent.smtt.sdk.WebViewClient
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONTokener
 
@@ -53,6 +55,20 @@ internal fun WebView.readEnergySnapshot(receive: (String?) -> Unit) {
     }
 }
 
+private fun WebView.detectEnergyLoginState(receive: (Boolean) -> Unit) {
+    evaluateJavascript("""(() => {
+        const href = String(location.href || '');
+        if (href.includes('/login.aspx') || href.includes('/login_ehall.aspx') || href.includes('authserver.sdut.edu.cn')) {
+            return true;
+        }
+        const html = (document.documentElement && document.documentElement.innerHTML) || '';
+        return !document.querySelector('form#form1') &&
+            (html.includes('login.aspx') || html.includes('login_ehall.aspx') || html.includes('authserver.sdut.edu.cn'));
+    })()""") { raw ->
+        receive(raw == "true")
+    }
+}
+
 internal class EnergyFlow(private val navigate: suspend (EnergyStep?) -> EnergyForm) {
     private var previous: List<EnergyOption>? = null
     private var current: EnergyForm? = null
@@ -77,20 +93,30 @@ internal class EnergyBrowser(val view: WebView, private val previous: WebViewCli
     val flow = EnergyFlow(::navigate)
     private var closed = false
 
-    private suspend fun navigate(step: EnergyStep?): EnergyForm {
+    private suspend fun navigate(step: EnergyStep?): EnergyForm = withContext(Dispatchers.Main.immediate) {
         val result = CompletableDeferred<String>()
         var started = false
         fun reject(url: String) {
+            if (result.isCompleted) return
             val error = if (energyLoginRedirect(url)) EnergyLoginRequired()
                 else EnergyQueryError("查询跳转到未知页面，已停止。请打开后勤服务检查登录状态。")
             result.completeExceptionally(error)
         }
         view.webViewClient = object : WebViewClient() {
+            private fun interceptMainRedirect(targetUrl: String): Boolean {
+                if (targetUrl.isBlank() || targetUrl == ENERGY_QUERY) return false
+                reject(targetUrl)
+                return true
+            }
+
+            override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                return interceptMainRedirect(url.orEmpty())
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val r = request ?: return false
-                if (!r.isForMainFrame || r.url.toString() == ENERGY_QUERY) return false
-                reject(r.url.toString())
-                return true
+                if (!r.isForMainFrame) return false
+                return interceptMainRedirect(r.url.toString())
             }
 
             override fun onPageStarted(view: WebView?, url: String?, icon: android.graphics.Bitmap?) {
@@ -107,30 +133,43 @@ internal class EnergyBrowser(val view: WebView, private val previous: WebViewCli
 
             override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, response: WebResourceResponse?) {
                 if (request?.isForMainFrame != true || response == null) return
-                result.completeExceptionally(if (response.statusCode == 401) EnergyLoginRequired()
+                result.completeExceptionally(if (response.statusCode in setOf(401, 403)) EnergyLoginRequired()
                     else EnergyQueryError("后勤服务返回 HTTP ${response.statusCode}，请检查登录状态或稍后重试。"))
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 val v = view ?: return
                 val target = url.orEmpty()
-                if (result.isCompleted || v.url != target) return
+                val liveUrl = v.url.orEmpty()
+                if (result.isCompleted) return
                 if (energyLoginRedirect(target)) { reject(target); return }
+                if (energyLoginRedirect(liveUrl)) { reject(liveUrl); return }
+                if (liveUrl.isNotEmpty() && liveUrl != target) return
                 if (!started || target != ENERGY_QUERY) return
                 v.readEnergySnapshot { html ->
-                    if (html == null) result.completeExceptionally(EnergyQueryError("未找到电量查询表单，请打开后勤服务检查。"))
-                    else result.complete(html)
+                    if (html != null) {
+                        result.complete(html)
+                    } else {
+                        v.detectEnergyLoginState { isLogin ->
+                            if (isLogin) result.completeExceptionally(EnergyLoginRequired())
+                            else result.completeExceptionally(EnergyQueryError("未找到电量查询表单，请打开后勤服务检查。"))
+                        }
+                    }
                 }
             }
         }
         try {
-            if (step == null) view.loadUrl(ENERGY_QUERY)
-            else view.evaluateJavascript(step.script()) { ok ->
-                if (ok == "false") result.completeExceptionally(EnergyQueryError("宿舍选项已变化，请重新选择。"))
+            if (step == null) {
+                CookieManager.getInstance().flush()
+                view.loadUrl(ENERGY_QUERY)
+            } else {
+                view.evaluateJavascript(step.script()) { ok ->
+                    if (ok == "false") result.completeExceptionally(EnergyQueryError("宿舍选项已变化，请重新选择。"))
+                }
             }
             val html = withTimeoutOrNull(20000L) { result.await() }
                 ?: throw EnergyQueryError("后勤服务响应超时，请重试。")
-            return EnergyForm(html)
+            EnergyForm(html)
         } finally {
             result.cancel()
             if (!closed) view.webViewClient = previous

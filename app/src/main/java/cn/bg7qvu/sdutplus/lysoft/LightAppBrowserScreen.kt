@@ -296,9 +296,6 @@ private fun LightAppX5Content(
                         val cm = CookieManager.getInstance()
                         cm.setAcceptCookie(true)
                         cm.setAcceptThirdPartyCookies(thisWebView, true)
-                        if (resetCookies) {
-                            runCatching { cm.removeAllCookies(null) }
-                        }
                         controller.cookieStore.exportRecords().forEach { record ->
                             val scheme = if (record.secure) "https" else "http"
                             val cookieUrl = "$scheme://${record.domain.trimStart('.')}${record.path.ifBlank { "/" }}"

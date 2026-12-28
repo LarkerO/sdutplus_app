@@ -69,7 +69,7 @@ internal fun EnergyPanel(token: SessionToken, state: EnergyState) {
                     signingIn = true
                     scope.launch {
                         try {
-                            if (EnergyAuth.restore(c, token)) {
+                            if (EnergyAuth.restore(c, token, manual = true)) {
                                 if (state.meters.isNotEmpty()) refresh()
                                 else GlassToaster.show("统一认证已完成，请添加宿舍")
                             } else portal = EnergyPage.Login
@@ -123,7 +123,7 @@ private fun AddMeter(token: SessionToken, dismiss: () -> Unit, save: (Meter) -> 
         failure = null
         try {
             val browser = activeBrowser ?: EnergyBrowser(energyView(context, token.accountStorageKey)).also { activeBrowser = it }
-            val form = browser.flow.query(context, token, path)
+            val form = browser.flow.query(context, token, path, manual = true)
             if (path.size == 4) result = form.reading(path)
             else {
                 require(form.options(path.size).isNotEmpty())

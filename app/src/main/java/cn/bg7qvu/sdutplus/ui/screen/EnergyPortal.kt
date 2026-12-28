@@ -123,14 +123,11 @@ internal fun EnergyPortal(token: SessionToken, page: EnergyPage, dismiss: (Boole
                                     return null
                                 }
 
-                                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                                    val r = request ?: return false
-                                    if (!r.isForMainFrame) return false
-                                    val url = r.url.toString()
+                                private fun handlePortalOverride(url: String): Boolean {
                                     if (page == EnergyPage.Records && !triedRecordsLogin && energyLoginRedirect(url)) {
                                         triedRecordsLogin = true
                                         task = scope.launch {
-                                            if (EnergyAuth.restore(context, token)) loadUrl("$ENERGY_ROOT/pay/my_pay.aspx")
+                                            if (EnergyAuth.restore(context, token, manual = true)) loadUrl("$ENERGY_ROOT/pay/my_pay.aspx")
                                             else loadUrl(url)
                                         }
                                         return true
@@ -138,6 +135,16 @@ internal fun EnergyPortal(token: SessionToken, page: EnergyPage, dismiss: (Boole
                                     if (energyNavigation(url, pay != null)) return false
                                     hint = "已拦截非学校页面。若已提交订单，请先检查缴费记录。"
                                     return true
+                                }
+
+                                override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                                    return handlePortalOverride(url.orEmpty())
+                                }
+
+                                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                    val r = request ?: return false
+                                    if (!r.isForMainFrame) return false
+                                    return handlePortalOverride(r.url.toString())
                                 }
 
                                 override fun onPageStarted(view: WebView?, url: String?, icon: android.graphics.Bitmap?) {
@@ -165,7 +172,7 @@ internal fun EnergyPortal(token: SessionToken, page: EnergyPage, dismiss: (Boole
                                     try {
                                         val path = requireNotNull(pay).meter.choices
                                         val browser = EnergyBrowser(this@apply, portalClient)
-                                        val result = browser.flow.query(context, token, path)
+                                        val result = browser.flow.query(context, token, path, manual = true)
                                         result.recharge(path)
                                         hint = "${pay.meter.title} · 请核对房间和金额后提交。财务页可能使用未加密的 HTTP。"
                                         evaluateJavascript("""(() => {
