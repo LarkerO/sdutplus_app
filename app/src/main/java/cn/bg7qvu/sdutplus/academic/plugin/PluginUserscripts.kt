@@ -10,12 +10,20 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Message
-import android.webkit.*
 import androidx.core.app.NotificationCompat
-import androidx.webkit.JavaScriptReplyProxy
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
 import cn.bg7qvu.sdutplus.academic.AcademicSession
+import cn.bg7qvu.sdutplus.webview.X5ProfileCookies
+import cn.bg7qvu.sdutplus.webview.injectGuardedScript
+import cn.bg7qvu.sdutplus.webview.installX5MessageBridge
+import com.tencent.smtt.export.external.interfaces.JsResult
+import com.tencent.smtt.export.external.interfaces.PermissionRequest
+import com.tencent.smtt.export.external.interfaces.WebResourceError
+import com.tencent.smtt.export.external.interfaces.WebResourceRequest
+import com.tencent.smtt.export.external.interfaces.WebResourceResponse
+import com.tencent.smtt.sdk.CookieManager
+import com.tencent.smtt.sdk.WebChromeClient
+import com.tencent.smtt.sdk.WebView
+import com.tencent.smtt.sdk.WebViewClient
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -29,10 +37,8 @@ import kotlin.coroutines.resumeWithException
 
 internal object PluginUserscripts {
     private val sessions = mutableMapOf<String, UserscriptSession>()
-    fun requireSupport() {
-        if (!listOf(WebViewFeature.MULTI_PROFILE, WebViewFeature.WEB_MESSAGE_LISTENER, WebViewFeature.DOCUMENT_START_SCRIPT).all(WebViewFeature::isFeatureSupported))
-            throw PluginException(PluginErrorCode.UNSUPPORTED, "请更新 Android System WebView 后使用脚本会话")
-    }
+    fun requireSupport() = Unit
+
     internal fun store(app: Context, pkg: PluginPackage, session: AcademicSession, id: String): PluginUserscriptStore {
         val policy = PluginUserscriptPolicy(PluginUserscriptPolicy.declaration(pkg.manifest, id), pkg.manifest)
         if (session.key.schoolId != "service:${pkg.manifest.id}:${policy.serverId}") throw PluginException(PluginErrorCode.PERMISSION_DENIED, "脚本不属于这个服务账号")
@@ -104,14 +110,14 @@ internal object PluginUserscripts {
     fun get(handle: String) = sessions[handle]?.takeIf { it.valid() }
 }
 
-/** Owns WebViews and an account session independently of any Activity or native page. */
+/** Owns X5 WebViews and an account session independently of any Activity or native page. */
 @SuppressLint("SetJavaScriptEnabled")
 internal class UserscriptSession(
     private val app: Context, val pkg: PluginPackage, private val session: AcademicSession,
     val namespace: String, val handle: String, val policy: PluginUserscriptPolicy,
     private val selected: JSONObject, private val source: String, private val onStopped: () -> Unit
 ) {
-    private data class Document(val view: WebView, val generation: Int, val href: String, val reply: JavaScriptReplyProxy, val mainFrame: Boolean, var available: Boolean = false)
+    private data class Document(val view: WebView, val generation: Int, val href: String, val mainFrame: Boolean, var available: Boolean = false)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val accounts = PluginServiceAccounts(app)
     private val views = mutableListOf<WebView>()
@@ -184,64 +190,78 @@ internal class UserscriptSession(
     private fun blocked() = WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
     private fun createView(): WebView {
         val view = WebView(app)
-        WebViewCompat.setProfile(view, PluginWebSessionCookies.profile(app, pkg, session, ::valid).name)
-        WebViewCompat.getProfile(view).cookieManager.setAcceptThirdPartyCookies(view, false)
+        val profileName = PluginWebSessionCookies.profileName(app, pkg, session, ::valid)
+        X5ProfileCookies.activate(app, profileName, policy.origins())
+        CookieManager.getInstance().setAcceptThirdPartyCookies(view, false)
         view.settings.apply {
             javaScriptEnabled = true; domStorageEnabled = true; allowFileAccess = false; allowContentAccess = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW; mediaPlaybackRequiresUserGesture = false
+            mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW; mediaPlaybackRequiresUserGesture = false
             setSupportMultipleWindows(true); javaScriptCanOpenWindowsAutomatically = true
             userAgentString = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
         }
         val config = JSONObject().put("matches", policy.declaration.getJSONArray("matches")).put("exclude", policy.declaration.optJSONArray("exclude") ?: JSONArray())
-        val bootstrap = app.assets.open("academic-plugin/userscript-bootstrap.js").bufferedReader().use { it.readText() }.replace("__ZF_CONFIG__", config.toString())
+        val bootstrap = "if (!window.zfUserscript.onmessage) { Object.defineProperty(window.zfUserscript, 'onmessage', { writable: true, configurable: true, value: null }); };" +
+            app.assets.open("academic-plugin/userscript-bootstrap.js").bufferedReader().use { it.readText() }.replace("__ZF_CONFIG__", config.toString())
         val networkConfig = JSONObject().put("origins", JSONArray(policy.origins().toList())).put("exclude", policy.declaration.optJSONArray("exclude") ?: JSONArray())
         val networkGuard = app.assets.open("academic-plugin/userscript-network-guard.js").bufferedReader().use { it.readText() }.replace("__ZF_NETWORK_CONFIG__", networkConfig.toString())
-        // This guard carries no host bridge or data. It also covers inherited blank frames;
-        // Chromium's request interceptor does not observe WebSocket handshakes.
-        WebViewCompat.addDocumentStartJavaScript(view, networkGuard, setOf("*"))
-        WebViewCompat.addWebMessageListener(view, "zfUserscript", policy.origins()) { sender, payload, origin, isMainFrame, reply ->
-            if (!valid() || payload.data == null || payload.data!!.toByteArray().size > 524288) return@addWebMessageListener
+        view.installX5MessageBridge("zfUserscript") { payload ->
+            if (!valid() || payload.toByteArray().size > 524288) return@installX5MessageBridge
             try {
-                val event = JSONObject(payload.data!!)
+                val event = JSONObject(payload)
                 val href = event.getString("href")
-                val url = href.toHttpUrlOrNull() ?: return@addWebMessageListener
-                if (PluginAuthScope.origin(url) != origin.toString().trimEnd('/') || !policy.executes(href)) return@addWebMessageListener
-                receive(sender, event, reply, isMainFrame)
+                if (href.toHttpUrlOrNull() == null || !policy.executes(href)) return@installX5MessageBridge
+                receive(view, event, true)
             } catch (_: Exception) { message = "脚本通信未完成，请打开原页面检查"; changed() }
         }
-        WebViewCompat.addDocumentStartJavaScript(view, bootstrap, policy.origins())
         view.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                val url = request.url.toString()
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val r = request ?: return false
+                val url = r.url.toString()
                 if (url.startsWith("http://")) {
                     val https = "https://" + url.removePrefix("http://")
-                    if (policy.resource(https)) { view.loadUrl(https); return true }
+                    if (policy.resource(https)) { view?.loadUrl(https); return true }
                 }
                 if (!policy.resource(url)) { message = "该链接超出运行范围，请从插件对应页面打开"; changed(); return true }
                 return false
             }
-            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-                if (valid() && policy.resource(request.url.toString())) null else blocked()
-            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-                generations[view] = (generations[view] ?: 0) + 1
-                documents.entries.removeAll { it.value.view === view }
-                if (url != null && policy.executes(url)) { lastUrl = url; currentStatus = "loading"; adapterAvailable = false; save(); changed() }
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? =
+                if (valid() && policy.resource(request?.url?.toString().orEmpty())) null else blocked()
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                val v = view ?: return
+                generations[v] = (generations[v] ?: 0) + 1
+                documents.entries.removeAll { it.value.view === v }
+                v.injectGuardedScript("__zfNetworkGuardInstalled", networkGuard)
+                if (url != null && policy.executes(url)) {
+                    v.injectGuardedScript("__zfBootstrapInstalled", bootstrap)
+                    lastUrl = url; currentStatus = "loading"; adapterAvailable = false; save(); changed()
+                }
             }
-            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean { stop("interrupted"); return true }
-            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                if (request.isForMainFrame) { message = "课程页面加载失败，请检查网络后重新继续"; currentStatus = "error"; save(); changed() }
+            override fun onPageFinished(view: WebView?, url: String?) {
+                val v = view ?: return
+                val target = url.orEmpty()
+                v.injectGuardedScript("__zfNetworkGuardInstalled", networkGuard)
+                if (policy.executes(target)) {
+                    v.injectGuardedScript("__zfBootstrapInstalled", bootstrap)
+                }
+                X5ProfileCookies.snapshot(app, profileName, policy.origins() + listOfNotNull(url))
+            }
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean { stop("interrupted"); return true }
+            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                if (request?.isForMainFrame == true) { message = "课程页面加载失败，请检查网络后重新继续"; currentStatus = "error"; save(); changed() }
             }
         }
         view.webChromeClient = object : WebChromeClient() {
-            override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
-                if (!valid() || views.size >= 8) return false
+            override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?): Boolean {
+                if (!valid() || views.size >= 8 || resultMsg == null) return false
                 val child = createView(); visible.value = child
-                (resultMsg.obj as WebView.WebViewTransport).webView = child; resultMsg.sendToTarget(); return true
+                (resultMsg.obj as? WebView.WebViewTransport)?.webView = child; resultMsg.sendToTarget(); return true
             }
-            override fun onCloseWindow(window: WebView) { removeView(window) }
-            override fun onPermissionRequest(request: PermissionRequest) { request.deny() }
-            override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult): Boolean = dialog(message, result, false)
-            override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult): Boolean = dialog(message, result, true)
+            override fun onCloseWindow(window: WebView?) { if (window != null) removeView(window) }
+            override fun onPermissionRequest(request: PermissionRequest?) { request?.deny() }
+            override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean =
+                if (result != null) dialog(message.orEmpty(), result, false) else false
+            override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean =
+                if (result != null) dialog(message.orEmpty(), result, true) else false
         }
         views.add(view); generations[view] = 0; view.onResume(); return view
     }
@@ -265,15 +285,18 @@ internal class UserscriptSession(
             .setContentTitle(pkg.manifest.name).setContentText("原脚本需要操作，点击继续").setContentIntent(pending).setAutoCancel(true).build()) }
     }
     private fun reply(id: String, document: Document, value: JSONObject) {
-        if (valid() && generations[document.view] == document.generation) document.reply.postMessage(value.put("documentId", id).toString())
+        if (valid() && generations[document.view] == document.generation) {
+            val payload = JSONObject.quote(value.put("documentId", id).toString())
+            document.view.evaluateJavascript("window.zfUserscript && window.zfUserscript.onmessage && window.zfUserscript.onmessage({data: $payload})", null)
+        }
     }
-    private fun receive(view: WebView, event: JSONObject, reply: JavaScriptReplyProxy, mainFrame: Boolean) {
+    private fun receive(view: WebView, event: JSONObject, mainFrame: Boolean) {
         val id = event.getString("documentId")
         if (!id.matches(Regex("[a-z0-9]{1,64}"))) return
         val kind = event.getString("kind")
         if (kind == "hello") {
             if (documents.size >= 64) return
-            val document = Document(view, generations[view] ?: 0, event.getString("href"), reply, mainFrame)
+            val document = Document(view, generations[view] ?: 0, event.getString("href"), mainFrame)
             documents[id] = document
             reply(id, document, JSONObject().put("kind", "init").put("source", source).put("info", selected)
                 .put("values", store.settings()).put("adapter", policy.declaration.getJSONObject("adapter")))
@@ -331,7 +354,7 @@ internal class UserscriptSession(
                     val purpose = if (runCatching { policy.request(url, method, "mutation", null) }.isSuccess) "mutation" else "query"
                     policy.request(url, method, purpose, null); dataGuard.requireNetwork(url)
                     val headers = request.optJSONObject("headers") ?: JSONObject()
-                    for (key in headers.keys()) if (key.lowercase() in setOf("referer", "origin") && !policy.resource(headers.getString(key))) throw PluginException(PluginErrorCode.UNTRUSTED_URL, "脚本请求头引用了未声明的来源")
+                    for (k in headers.keys()) if (k.lowercase() in setOf("referer", "origin") && !policy.resource(headers.getString(k))) throw PluginException(PluginErrorCode.UNTRUSTED_URL, "脚本请求头引用了未声明的来源")
                     val input = JSONObject().put("url", url.toString()).put("method", method).put("purpose", purpose).put("headers", headers)
                     if (method == "POST" && !request.isNull("body")) input.put("body", request.getString("body"))
                     if (request.optString("responseType") == "arraybuffer") input.put("responseType", "base64")
@@ -365,7 +388,6 @@ internal class UserscriptSession(
         if (reason == "interrupted") message = "任务被中断，继续前请核对平台进度"
         else if (reason == "stopped") message = "已停止，继续时会重新核对课程页面"
         if (currentStatus == "result_unknown") message = "提交结果不确定，请核对平台进度后继续"
-        // A removed account must never be recreated by a late WebView callback.
         runCatching { save() }; closed = true; operations.forEach(PluginOperation::close); scope.cancel(); documents.clear(); requests.clear(); pendingDialog = null
         views.toList().forEach { view -> (view.parent as? android.view.ViewGroup)?.removeView(view); view.stopLoading(); view.destroy() }
         views.clear(); visible.value = null; PluginServiceAccounts.releaseConsumerSession(session); lease.close(); onStopped(); PluginForegroundWork.remove(app, handle)

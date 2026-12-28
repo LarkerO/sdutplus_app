@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <application xmlns:tools="http://schemas.android.com/tools">
-        <activity android:name=".academic.plugin.PluginEmbeddedBrowserActivity" tools:node="remove" />
-        <service android:name=".academic.plugin.PluginEmbeddedBrowserService" tools:node="remove" />
+    <application>
         <!-- Debug-only harness: renders every contributed widget at every declared launcher size
              so rendering can be checked without pinning real widgets to the launcher. -->
         <activity

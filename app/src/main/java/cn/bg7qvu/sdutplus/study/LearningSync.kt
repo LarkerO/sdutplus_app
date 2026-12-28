@@ -3,10 +3,9 @@ package cn.bg7qvu.sdutplus.study
 import android.app.job.*
 import android.content.ComponentName
 import android.content.Context
-import androidx.webkit.ProfileStore
-import androidx.webkit.WebViewFeature
 import cn.bg7qvu.sdutplus.manager.UserManager
 import cn.bg7qvu.sdutplus.schedule.activeScheduleAccount
+import cn.bg7qvu.sdutplus.webview.X5ProfileCookies
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -99,12 +98,9 @@ internal object LearningSync {
                 if (old.synced == 0L) continue
                 fun current() = valid() && LearningProfiles.existing(c, account, site) == profile
                 val result = try {
-                    require(WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE))
-                    val profiles = ProfileStore.getInstance()
-                    require(profile in profiles.allProfileNames)
-                    val manager = profiles.getOrCreateProfile(profile).cookieManager
+                    require(X5ProfileCookies.hasProfile(c, profile))
                     val cookies: (String) -> String? = { url ->
-                        if (current() && site.accepts(url)) manager.getCookie(url) else null
+                        if (current() && site.accepts(url)) X5ProfileCookies.getCookie(c, profile, url) else null
                     }
                     val rows = withTimeoutOrNull(90000L) {
                         if (site == LearningSite.CX) ChaoxingReader.read(cookies) {}

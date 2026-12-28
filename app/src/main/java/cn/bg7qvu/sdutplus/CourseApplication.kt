@@ -18,6 +18,7 @@ class CourseApplication : Application() {
                 String(bytes, 0, count.coerceAtLeast(0)).substringBefore('\u0000')
             } }.getOrNull()
         }
+        cn.bg7qvu.sdutplus.webview.OfflineX5Engine.initialize(this, processName)
         if (processName == packageName) {
             mainProcess = true
             cn.bg7qvu.sdutplus.diagnostics.AppDiagnostics.install(this)

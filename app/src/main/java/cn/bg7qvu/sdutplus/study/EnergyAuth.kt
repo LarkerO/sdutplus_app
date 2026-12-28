@@ -1,14 +1,13 @@
 package cn.bg7qvu.sdutplus.study
 
 import android.content.Context
-import androidx.webkit.ProfileStore
 import cn.bg7qvu.sdutplus.login.SdutCas
 import cn.bg7qvu.sdutplus.manager.SessionToken
 import cn.bg7qvu.sdutplus.manager.UserManager
+import cn.bg7qvu.sdutplus.webview.X5ProfileCookies
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlin.coroutines.resume
 
 /** Single attempt per expired session, including when a job and the foreground notice it together. */
 internal object EnergyAuth {
@@ -28,7 +27,6 @@ internal object EnergyAuth {
         val prefs = c.getSharedPreferences("learning_actions", 0)
         val key = pauseKey(token)
         if (!user.sessionState.isCurrent(token) || prefs.getBoolean(key, false)) return false
-        if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.MULTI_PROFILE)) return false
         val account = token.accountStorageKey
         val profile = LearningProfiles.energy(c, account)
         val credential = user.currentCasCredential() ?: return false
@@ -40,21 +38,19 @@ internal object EnergyAuth {
         try {
             val cookies = SdutCas().energyCookies(credential.username, credential.password, ::current)
             if (!current()) return false
-            val manager = ProfileStore.getInstance().getOrCreateProfile(profile).cookieManager
+            X5ProfileCookies.activate(c, profile, listOf(ENERGY_ROOT))
             for (cookie in cookies) {
                 if (!current()) return false
                 // A parent-domain CAS cookie must not be passed to the HTTP finance site.
                 val hostOnly = CookieForEnergy.header(cookie)
-                val accepted = suspendCancellableCoroutine<Boolean> { cont ->
-                    manager.setCookie(ENERGY_ROOT, hostOnly) { cont.resume(it) }
-                }
+                val accepted = X5ProfileCookies.setCookieAsync(c, profile, ENERGY_ROOT, hostOnly)
                 if (!accepted) return false
             }
             lastAttempt = token
             attemptedAt = android.os.SystemClock.elapsedRealtime()
             current()
         } catch (e: CancellationException) { throw e }
-        catch (e: java.io.IOException) { false }
+        catch (_: java.io.IOException) { false }
         catch (_: Exception) {
             if (current()) prefs.edit().putBoolean(key, true).apply()
             false

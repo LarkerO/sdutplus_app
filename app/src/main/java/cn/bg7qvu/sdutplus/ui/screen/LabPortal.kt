@@ -1,23 +1,30 @@
 package cn.bg7qvu.sdutplus.ui.screen
 
-import android.webkit.*
+import android.annotation.SuppressLint
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import cn.bg7qvu.sdutplus.login.SdutCas
 import cn.bg7qvu.sdutplus.manager.SessionToken
 import cn.bg7qvu.sdutplus.manager.UserManager
-import kotlinx.coroutines.CancellationException
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.Text
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.webkit.ProfileStore
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
 import cn.bg7qvu.sdutplus.schedule.*
 import cn.bg7qvu.sdutplus.ui.system.*
+import cn.bg7qvu.sdutplus.webview.X5ProfileCookies
+import cn.bg7qvu.sdutplus.webview.injectGuardedScript
+import cn.bg7qvu.sdutplus.webview.installX5MessageBridge
+import com.tencent.smtt.export.external.interfaces.WebResourceError
+import com.tencent.smtt.export.external.interfaces.WebResourceRequest
+import com.tencent.smtt.export.external.interfaces.WebResourceResponse
+import com.tencent.smtt.sdk.CookieManager
+import com.tencent.smtt.sdk.WebView
+import com.tencent.smtt.sdk.WebViewClient
+import kotlinx.coroutines.CancellationException
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
 import java.util.UUID
@@ -31,11 +38,8 @@ internal fun labNavigationAllowed(url: String): Boolean = url.toHttpUrlOrNull()?
         it.host in setOf("syjxgl.sdut.edu.cn", "authserver.sdut.edu.cn", "ehall.sdut.edu.cn")
 } == true
 
-// Only forward schedule fields from the official page's own student timetable request.
-// The school client handles authentication and signing. Only check login readiness in the page.
 private const val timetableObserver = """
 (() => {
-  // The teaching module may run in a same-origin frame.
   try { if (window.top.location.origin !== location.origin) return; } catch (_) { return; }
   const path = '/teach/teach/stuTime/listStuTimePage';
   const matches = raw => {
@@ -91,7 +95,6 @@ private const val timetableObserver = """
   if (window !== window.top || !window.setInterval) return;
   const term = __TERM__;
   const notify = state => sdutLabs.postMessage(JSON.stringify({state}));
-  // COMMON and TEACH use the same request client. Its interceptor adds the /teach prefix.
   function schoolClient() {
     const chunks = window.webpackJsonp;
     if (!chunks || chunks.push === Array.prototype.push) return;
@@ -140,18 +143,14 @@ private const val timetableObserver = """
 })();
 """
 
+@SuppressLint("SetJavaScriptEnabled")
 @Composable
 internal fun LabPortal(term: String, token: SessionToken, onDismiss: () -> Unit, onSync: (List<ScheduleCourseRecord>) -> Unit) {
-    val supported = remember { listOf(WebViewFeature.MULTI_PROFILE, WebViewFeature.WEB_MESSAGE_LISTENER,
-        WebViewFeature.DOCUMENT_START_SCRIPT).all(WebViewFeature::isFeatureSupported) }
-    if (!supported) {
-        SystemConfirmDialog("请更新系统 WebView", "实验平台需要独立的登录环境，请更新 Android System WebView 后重试。",
-            onDismiss, onDismiss, showCancel = false)
-        return
-    }
+    val appContext = LocalContext.current.applicationContext
     var pending by remember { mutableStateOf<List<ScheduleCourseRecord>?>(null) }
     var hint by remember { mutableStateOf("登录成功后自动读取 $term 全部实验课表。") }
     val profile = remember { "lab-" + UUID.randomUUID() }
+    val observerScript = remember(term) { timetableObserver.replace("__TERM__", JSONObject.quote(term)) }
     var pages by remember(term) { mutableStateOf(LabPages(term)) }
     var browser by remember { mutableStateOf<WebView?>(null) }
     var loading by remember { mutableStateOf(false) }
@@ -171,7 +170,7 @@ internal fun LabPortal(term: String, token: SessionToken, onDismiss: () -> Unit,
         }
     }
     LaunchedEffect(loading, browser) {
-        val current = browser ?: return@LaunchedEffect
+        browser ?: return@LaunchedEffect
         if (!loading) return@LaunchedEffect
         kotlinx.coroutines.delay(12000)
         if (loading) hint = "加载时间较长，请检查网络，或点「首页」切换入口。"
@@ -187,9 +186,15 @@ internal fun LabPortal(term: String, token: SessionToken, onDismiss: () -> Unit,
                 }
                 AndroidView(modifier = Modifier.fillMaxWidth().weight(1f), factory = { context ->
                     WebView(context).apply {
+                        val webView = this
                         browser = this
-                        WebViewCompat.setProfile(this, profile)
+                        X5ProfileCookies.activate(context, profile, listOf(LAB_ORIGIN, "https://authserver.sdut.edu.cn"), temporary = true)
+                        CookieManager.getInstance().apply {
+                            setAcceptCookie(true)
+                            setAcceptThirdPartyCookies(webView, true)
+                        }
                         settings.apply {
+                            cn.bg7qvu.sdutplus.manager.AppThemeCoordinator.preserveWebContentColors(this)
                             useWideViewPort = true
                             loadWithOverviewMode = true
                             builtInZoomControls = true
@@ -198,81 +203,87 @@ internal fun LabPortal(term: String, token: SessionToken, onDismiss: () -> Unit,
                             domStorageEnabled = true
                             allowContentAccess = false
                             allowFileAccess = false
-                            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                            mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
                         }
-                        webViewClient = object : WebViewClient() {
-                            override fun onPageStarted(view: WebView, url: String, icon: android.graphics.Bitmap?) {
-                                loading = true
-                                pages = LabPages(term)
-                                hint = "正在打开学校页面…"
-                            }
-                            override fun onPageFinished(view: WebView, url: String) {
-                                if (view !== browser || view.url != url || !loading) return
-                                loading = false
-                                hint = "登录成功后自动读取 $term 全部实验课表。"
-                                view.postDelayed({
-                                    if (browser === view && view.url == url && !loading) {
-                                        view.evaluateJavascript("!!(document.body && (document.body.innerText.trim() || document.querySelector('input,iframe,canvas,img')))", { result ->
-                                            if (result == "false" && browser === view && view.url == url && !loading)
-                                                hint = "页面没有显示内容，请点上方登录重试或切换到首页。"
-                                        })
-                                    }
-                                }, 3500)
-                            }
-                            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-                                if (request.isForMainFrame) {
-                                    loading = false
-                                    hint = "学校页面返回 ${response.statusCode}，请重试或切换入口。"
-                                }
-                            }
-                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                                if (!request.isForMainFrame || labNavigationAllowed(request.url.toString())) return false
-                                hint = "仅支持学校 HTTPS 登录和实验平台页面。"
-                                return true
-                            }
-                            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                                if (request.isForMainFrame) {
-                                    loading = false
-                                    hint = "无法打开学校页面，请检查校园网连接后点统一认证重试。"
-                                }
-                            }
-                        }
-                        val origins = setOf(LAB_ORIGIN)
-                        WebViewCompat.addWebMessageListener(this, "sdutLabs", origins) { sender, msg, origin, _, _ ->
-                            if (sender !== browser || sender.url?.toHttpUrlOrNull()?.let { it.isHttps && it.host == "syjxgl.sdut.edu.cn" && it.port == 443 } != true ||
-                                origin.toString().trimEnd('/') != LAB_ORIGIN || pending != null) return@addWebMessageListener
+                        installX5MessageBridge("sdutLabs") { data ->
+                            if (browser !== this@apply || url?.toHttpUrlOrNull()?.let { it.isHttps && it.host == "syjxgl.sdut.edu.cn" && it.port == 443 } != true ||
+                                pending != null) return@installX5MessageBridge
                             try {
-                                val data = requireNotNull(msg.data)
                                 require(data.length <= 524288)
                                 val message = JSONObject(data)
                                 when (message.optString("state")) {
                                     "reading" -> {
                                         hint = "正在读取 $term 全部实验课表，第 ${pages.next} 页…"
-                                        return@addWebMessageListener
+                                        return@installX5MessageBridge
                                     }
                                     "failed" -> {
                                         pages = LabPages(term)
                                         hint = "自动读取失败，原课表已保留。请点登录重试，或打开学生实验课表手动查询。"
-                                        return@addWebMessageListener
+                                        return@installX5MessageBridge
                                     }
                                 }
                                 pending = pages.accept(message)
                                 if (message.optBoolean("automatic")) {
                                     if (pending != null) hint = "已读完全部实验课表，请核对后同步。"
-                                    return@addWebMessageListener
+                                    return@installX5MessageBridge
                                 }
                                 if (pending == null) hint = "请在实验课表中翻到第 ${pages.next} 页，读完全部页面后同步。"
                             } catch (_: Exception) {
                                 hint = "未取得完整课表。请选择 $term 学期、全部课程，从第一页重新查询。原课表已保留。"
                             }
                         }
-                        WebViewCompat.addDocumentStartJavaScript(this, timetableObserver.replace("__TERM__", JSONObject.quote(term)), origins)
+                        webViewClient = object : WebViewClient() {
+                            override fun onPageStarted(view: WebView?, url: String?, icon: android.graphics.Bitmap?) {
+                                loading = true
+                                pages = LabPages(term)
+                                hint = "正在打开学校页面…"
+                                if (view != null && url?.startsWith(LAB_ORIGIN) == true) {
+                                    view.injectGuardedScript("__sdutLabsInstalled", observerScript)
+                                }
+                            }
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                val v = view ?: return
+                                val target = url.orEmpty()
+                                if (target.startsWith(LAB_ORIGIN)) {
+                                    v.injectGuardedScript("__sdutLabsInstalled", observerScript)
+                                }
+                                if (v !== browser || v.url != target || !loading) return
+                                loading = false
+                                hint = "登录成功后自动读取 $term 全部实验课表。"
+                                v.postDelayed({
+                                    if (browser === v && v.url == target && !loading) {
+                                        v.evaluateJavascript("!!(document.body && (document.body.innerText.trim() || document.querySelector('input,iframe,canvas,img')))") { result ->
+                                            if (result == "false" && browser === v && v.url == target && !loading)
+                                                hint = "页面没有显示内容，请点上方登录重试或切换到首页。"
+                                        }
+                                    }
+                                }, 3500)
+                            }
+                            override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, response: WebResourceResponse?) {
+                                if (request?.isForMainFrame == true && response != null) {
+                                    loading = false
+                                    hint = "学校页面返回 ${response.statusCode}，请重试或切换入口。"
+                                }
+                            }
+                            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                val r = request ?: return false
+                                if (!r.isForMainFrame || labNavigationAllowed(r.url.toString())) return false
+                                hint = "仅支持学校 HTTPS 登录和实验平台页面。"
+                                return true
+                            }
+                            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                                if (request?.isForMainFrame == true) {
+                                    loading = false
+                                    hint = "无法打开学校页面，请检查校园网连接后点统一认证重试。"
+                                }
+                            }
+                        }
                     }
                 }, onRelease = { view ->
                     browser = null
                     view.stopLoading()
                     view.destroy()
-                    runCatching { ProfileStore.getInstance().deleteProfile(profile) }
+                    X5ProfileCookies.deleteProfile(appContext, profile)
                 })
             }
         }

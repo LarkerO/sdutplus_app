@@ -187,9 +187,6 @@ android {
         sourceSets.debug.java.srcDir 'src/compactDebug/java'
         sourceSets.debug.manifest.srcFile 'src/compactDebug/AndroidManifest.xml'
     }
-    if (testBuildType in runtimeBuilds) {
-        sourceSets.androidTest.java.srcDir 'src/fullRuntimeAndroidTest/java'
-    }
 
     testOptions {
         // CourseParser 等被测类内部调用 android.util.Log，JVM 单测返回默认值而非抛异常
@@ -205,14 +202,72 @@ android {
     }
 }
 
+configurations {
+    webX5OfflineArm64 { transitive = false }
+    webX5OfflineArmv7 { transitive = false }
+}
+
+abstract class ExtractWebX5AssetsTask extends DefaultTask {
+    @org.gradle.api.tasks.InputFiles
+    @org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.NAME_ONLY)
+    abstract org.gradle.api.file.ConfigurableFileCollection getArm64Aar()
+
+    @org.gradle.api.tasks.InputFiles
+    @org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.NAME_ONLY)
+    abstract org.gradle.api.file.ConfigurableFileCollection getArmv7Aar()
+
+    @org.gradle.api.tasks.OutputDirectory
+    abstract org.gradle.api.file.DirectoryProperty getOutputDir()
+
+    @org.gradle.api.tasks.TaskAction
+    void extract() {
+        def outRoot = outputDir.get().asFile
+        outRoot.deleteDir()
+        outRoot.mkdirs()
+        def extractCore = { File aarFile, String abiFolder ->
+            new java.util.zip.ZipFile(aarFile).withCloseable { zip ->
+                def entryName = "assets/${abiFolder}/tbs_core_release.tbs.apk"
+                def entry = zip.getEntry(entryName)
+                if (entry == null) {
+                    throw new GradleException("Missing ${entryName} in ${aarFile.name}")
+                }
+                def target = new File(outRoot, "${abiFolder}/tbs_core_release.tbs.apk")
+                target.parentFile.mkdirs()
+                zip.getInputStream(entry).withCloseable { input ->
+                    target.withOutputStream { out -> input.transferTo(out) }
+                }
+            }
+        }
+        arm64Aar.files.each { extractCore(it, 'arm64_v8a') }
+        armv7Aar.files.each { extractCore(it, 'armeabi_v7a') }
+    }
+}
+
+def extractWebX5OfflineAssets = tasks.register('extractWebX5OfflineAssets', ExtractWebX5AssetsTask) {
+    arm64Aar.from(configurations.webX5OfflineArm64)
+    armv7Aar.from(configurations.webX5OfflineArmv7)
+    outputDir.set(layout.buildDirectory.dir('generated/assets/webx5'))
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            extractWebX5OfflineAssets,
+            ExtractWebX5AssetsTask::getOutputDir
+        )
+    }
+}
+
 dependencies {
     // Core AndroidX
-    // Keep the same resolved AndroidX versions with and without GeckoView.
     implementation 'androidx.core:core-ktx:1.19.0'
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'androidx.webkit:webkit:1.14.0'
+    // Offline Tencent X5 Kernel (HeartHappy/WebX5Core dual-ABI arm64-v8a + armeabi-v7a)
+    implementation 'com.tencent.tbs:tbssdk:44286'
+    webX5OfflineArm64 'com.github.HeartHappy.webX5Core:webx5core_arm64_v8a:1.0.2@aar'
+    webX5OfflineArmv7 'com.github.HeartHappy.webX5Core:webx5core_armeabi_v7a:1.0.2@aar'
     runtimeBuilds.each { variant ->
-        add("${variant}Implementation", 'org.mozilla.geckoview:geckoview:157.0.20261005135250')
         add("${variant}Implementation", 'com.microsoft.onnxruntime:onnxruntime-android:1.29.0')
     }
     implementation 'androidx.activity:activity-compose:1.10.1'

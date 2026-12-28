@@ -1,42 +1,51 @@
 package cn.bg7qvu.sdutplus.academic.plugin
 
-import cn.bg7qvu.sdutplus.ui.system.*
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.snap
-import androidx.compose.foundation.background
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.SystemClock
 import android.view.MotionEvent
-import android.webkit.*
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import cn.bg7qvu.sdutplus.academic.AcademicSession
+import cn.bg7qvu.sdutplus.ui.system.*
+import cn.bg7qvu.sdutplus.webview.X5ProfileCookies
+import cn.bg7qvu.sdutplus.webview.installX5MessageBridge
+import com.tencent.smtt.export.external.interfaces.SslError
+import com.tencent.smtt.export.external.interfaces.SslErrorHandler
+import com.tencent.smtt.export.external.interfaces.WebResourceError
+import com.tencent.smtt.export.external.interfaces.WebResourceRequest
+import com.tencent.smtt.export.external.interfaces.WebResourceResponse
+import com.tencent.smtt.sdk.CookieManager
+import com.tencent.smtt.sdk.ValueCallback
+import com.tencent.smtt.sdk.WebChromeClient
+import com.tencent.smtt.sdk.WebView
+import com.tencent.smtt.sdk.WebViewClient
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
@@ -63,8 +72,7 @@ import org.json.JSONObject
     val initialUrl = policy.initialUrl
     val legacy = remember(scopeKey) {
         policy.browser && origin.startsWith("https://") && android.os.Build.VERSION.SDK_INT >= 28 &&
-            (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) ||
-                PluginLegacyWebSessions.enabled(app, accounts.profile(pkg, serverId, session.key.accountKey)))
+            PluginLegacyWebSessions.enabled(app, accounts.profile(pkg, serverId, session.key.accountKey))
     }
     if (legacy) {
         LegacyPluginWebPage(pkg, session, declaration, page.params, active, onClose, scopeKey)
@@ -72,12 +80,9 @@ import org.json.JSONObject
     }
     val owner: PluginWebRetainer = androidx.lifecycle.viewmodel.compose.viewModel()
     val state = remember(scopeKey) { owner.obtain(scopeKey) }
-    // A fresh process has no retained WebView history; never silently replay a submitted document.
     var opened by rememberSaveable(scopeKey) { mutableStateOf(false) }
     var requireResume by remember { mutableStateOf(opened && state.history == null) }
-    val supported = remember(policy.browser) { policy.supported(
-        WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE),
-        WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) }
+    val supported = remember(policy.browser) { policy.supported(true, true) }
     fun external(url: String) {
         if (!policy.external(url)) { state.fail("此链接需要其他应用，请在浏览器中继续"); return }
         runCatching { app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
@@ -113,7 +118,7 @@ import org.json.JSONObject
         val instance = gate.bind(url)
         host = NativeCapabilityHost(app, pkg, session, interaction, disclosureOrigin = origin) { active() && gate.current(instance) }
         val pageInfo = JSONObject().put("pageId", page.id).put("templateId", page.templateId).put("params", page.params)
-        val js = """(function(){const instance=${JSONObject.quote(instance)};let n=0;const pending=new Map();zfBridge.onmessage=e=>{const r=JSON.parse(e.data);if(r.instance!==instance)return;const p=pending.get(r.id);if(p){pending.delete(r.id);r.ok?p.resolve(r.data):p.reject(r.error)}};window.zf={page:Object.freeze($pageInfo),call:(capability,input={},version=1)=>new Promise((resolve,reject)=>{const id='web_'+instance+'_'+(++n);pending.set(id,{resolve,reject});zfBridge.postMessage(JSON.stringify({id,instance,capability,version,input}));setTimeout(()=>{if(pending.delete(id))reject({code:'TIMEOUT',message:'宿主调用超时'})},120000)})};window.dispatchEvent(new Event('zf-ready'));})();"""
+        val js = """(function(){const instance=${JSONObject.quote(instance)};let n=0;const pending=new Map();window.__zfOnBridgeReply=raw=>{const r=JSON.parse(raw);if(r.instance!==instance)return;const p=pending.get(r.id);if(p){pending.delete(r.id);r.ok?p.resolve(r.data):p.reject(r.error)}};window.zf={page:Object.freeze($pageInfo),call:(capability,input={},version=1)=>new Promise((resolve,reject)=>{const id='web_'+instance+'_'+(++n);pending.set(id,{resolve,reject});zfBridge.postMessage(JSON.stringify({id,instance,capability,version,input}));setTimeout(()=>{if(pending.delete(id))reject({code:'TIMEOUT',message:'宿主调用超时'})},120000)})};window.dispatchEvent(new Event('zf-ready'));})();"""
         view.evaluateJavascript(js, null)
     }
     DisposableEffect(Unit) {
@@ -174,7 +179,7 @@ import org.json.JSONObject
     Column(Modifier.pluginWebViewport(padding)) {
         if (!supported || requireResume) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(if (!supported) "当前 WebView 不支持独立网页登录，请更新 Android System WebView。外部浏览器的登录状态不会同步到插件；若插件提供账号密码登录，可返回使用该入口。" else "网页已恢复，请重新打开入口继续。上次提交操作不会自动重发。")
+                Text("网页已恢复，请重新打开入口继续。上次提交操作不会自动重发。")
                 if (supported) SystemDialogButton(primary = true, onClick = { home() }) { Text("打开网页入口") }
                 SystemDialogButton(onClick = { external(initialUrl) }) { Text("在浏览器打开") }
             }
@@ -200,26 +205,31 @@ import org.json.JSONObject
             if (!state.firstContent || problem.isNotBlank()) Modifier.clearAndSetSemantics {} else Modifier), factory = { context ->
             WebView(context).also { view ->
                 web = view
-                val profile = PluginWebSessionCookies.profile(app, pkg, session, active)
-                WebViewCompat.setProfile(view, profile.name)
-                profile.cookieManager.setAcceptThirdPartyCookies(view, false)
-                view.settings.apply { javaScriptEnabled = true; domStorageEnabled = true; allowFileAccess = false; allowContentAccess = false; mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW; setSupportMultipleWindows(false); mediaPlaybackRequiresUserGesture = true }
+                val profileName = PluginWebSessionCookies.profileName(app, pkg, session, active)
+                X5ProfileCookies.activate(app, profileName, listOf(origin))
+                CookieManager.getInstance().setAcceptThirdPartyCookies(view, false)
+                view.settings.apply { javaScriptEnabled = true; domStorageEnabled = true; allowFileAccess = false; allowContentAccess = false; mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW; setSupportMultipleWindows(false); mediaPlaybackRequiresUserGesture = true }
                 view.setOnTouchListener { _, event ->
                     if (!state.firstContent || problem.isNotBlank() || !active()) true else {
                         if (event.actionMasked == MotionEvent.ACTION_UP) gestureAt = SystemClock.elapsedRealtime()
                         false
                     }
                 }
-                if (!policy.browser) WebViewCompat.addWebMessageListener(view, "zfBridge", setOf(origin)) { _, message, sourceOrigin, isMainFrame, reply ->
+                fun replyToPage(payload: String) {
+                    if (web === view) {
+                        view.evaluateJavascript("window.__zfOnBridgeReply && window.__zfOnBridgeReply(${JSONObject.quote(payload)})", null)
+                    }
+                }
+                if (!policy.browser) view.installX5MessageBridge("zfBridge") { raw ->
                     var requestId = ""
                     var requestInstance = ""
                     try {
-                        val raw = message.data ?: throw PluginException(PluginErrorCode.VALIDATION_FAILED, "只接受 JSON 消息")
                         if (raw.toByteArray().size > 262144) throw PluginException(PluginErrorCode.RESOURCE_LIMIT, "网页消息过大")
                         val request = PluginJson.parse(raw); requestId = request.getString("id")
                         val instance = request.getString("instance")
                         requestInstance = instance
-                        gate.accept(sourceOrigin.toString(), isMainFrame, instance, requestId)
+                        val currentPageOrigin = view.url?.let { Uri.parse(it) }?.let { "${it.scheme}://${it.host}${if (it.port > 0 && it.port != 443 && it.port != 80) ":${it.port}" else ""}" }.orEmpty()
+                        gate.accept(currentPageOrigin, true, instance, requestId)
                         val capability = request.getString("capability")
                         if (capability !in bridgeCapabilities || !active()) throw PluginException(PluginErrorCode.PERMISSION_DENIED, "网页未获此宿主能力")
                         val currentHost = host ?: throw PluginException(PluginErrorCode.STALE_CONTEXT, "网页尚未就绪")
@@ -231,71 +241,80 @@ import org.json.JSONObject
                                 val effect = JSONObject().put("id", id).put("capability", capability).put("version", request.optInt("version", 1)).put("input", request.optJSONObject("input") ?: JSONObject())
                                 PluginJson.success(currentHost.execute(effect, NativeFlow(gesture)))
                             } catch (e: Exception) { PluginJson.error((e as? PluginException)?.code ?: PluginErrorCode.CANCELLED, e.message ?: "调用已取消") }
-                            if (gate.current(instance) && active()) reply.postMessage(result.put("id", id).put("instance", instance).toString())
+                            if (gate.current(instance) && active()) replyToPage(result.put("id", id).put("instance", instance).toString())
                         }
                         jobs.add(job); job.invokeOnCompletion { jobs.remove(job) }; job.start()
-                    } catch (e: Exception) { reply.postMessage(PluginJson.error((e as? PluginException)?.code ?: PluginErrorCode.VALIDATION_FAILED, e.message ?: "无效网页请求").put("id", requestId).put("instance", requestInstance).toString()) }
+                    } catch (e: Exception) { replyToPage(PluginJson.error((e as? PluginException)?.code ?: PluginErrorCode.VALIDATION_FAILED, e.message ?: "无效网页请求").put("id", requestId).put("instance", requestInstance).toString()) }
                 }
                 view.webViewClient = object : WebViewClient() {
-                    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                        // shouldOverrideUrlLoading is not called for POST. Observe method only;
-                        // never intercept bodies, cookies or headers, and never replay a POST on restore.
-                        if (request.isForMainFrame && !policy.allows(request.url.toString())) {
-                            // Enforce the same origin scope before a form request reaches
-                            // the network; onPageStarted alone can arrive too late.
+                    override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                        val r = request ?: return null
+                        if (r.isForMainFrame && !policy.allows(r.url.toString())) {
                             return WebResourceResponse("text/plain", "UTF-8", 403, "Navigation outside declared origins",
                                 mapOf("Cache-Control" to "no-store"),
                                 "此页面需在浏览器中继续，请通过网页选项打开。".byteInputStream())
                         }
-                        if (request.isForMainFrame && web === view) state.canReplay = request.method.equals("GET", true)
+                        if (r.isForMainFrame && web === view) state.canReplay = r.method.equals("GET", true)
                         return null
                     }
-                    override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) { if (web !== view) return; revoke(); loading = true; problem = ""; canGoBack = view.canGoBack(); state.url = url
-                        if (!policy.allows(url)) { view.stopLoading(); loading = false; state.firstContent = true; state.externalUrl = url } }
-                    override fun onPageFinished(view: WebView, url: String) {
-                        if (web !== view || !active() || !policy.allows(url)) return
-                        if (problem.isBlank()) state.ready(); canGoBack = view.canGoBack(); state.forward = view.canGoForward()
-                        view.scrollTo(state.scrollX, state.scrollY); state.scrollX = 0; state.scrollY = 0
-                        bindDocument(view, url)
+                    override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                        val v = view ?: return
+                        val target = url.orEmpty()
+                        if (web !== v) return; revoke(); loading = true; problem = ""; canGoBack = v.canGoBack(); state.url = target
+                        if (!policy.allows(target)) { v.stopLoading(); loading = false; state.firstContent = true; state.externalUrl = target }
                     }
-                    override fun onPageCommitVisible(view: WebView, url: String) { if (web === view && policy.allows(url) && problem.isBlank()) state.firstContent = true }
-                    override fun onFormResubmission(view: WebView, dontResend: android.os.Message, resend: android.os.Message) {
-                        dontResend.sendToTarget(); state.canReplay = false; state.fail("上次页面包含提交操作，请返回入口继续，避免重复提交")
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        val v = view ?: return
+                        val target = url.orEmpty()
+                        if (web !== v || !active() || !policy.allows(target)) return
+                        X5ProfileCookies.snapshot(app, profileName, listOf(origin, target))
+                        if (problem.isBlank()) state.ready(); canGoBack = v.canGoBack(); state.forward = v.canGoForward()
+                        v.scrollTo(state.scrollX, state.scrollY); state.scrollX = 0; state.scrollY = 0
+                        bindDocument(v, target)
                     }
-                    override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
-                        if (web !== view) return
-                        canGoBack = view.canGoBack(); state.forward = view.canGoForward(); state.url = url
-                        if (gate.documentUrl()?.let { it != url } == true) {
+                    override fun onPageCommitVisible(view: WebView?, url: String?) { if (web === view && policy.allows(url.orEmpty()) && problem.isBlank()) state.firstContent = true }
+                    override fun onFormResubmission(view: WebView?, dontResend: android.os.Message?, resend: android.os.Message?) {
+                        dontResend?.sendToTarget(); state.canReplay = false; state.fail("上次页面包含提交操作，请返回入口继续，避免重复提交")
+                    }
+                    override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                        val v = view ?: return
+                        val target = url.orEmpty()
+                        if (web !== v) return
+                        canGoBack = v.canGoBack(); state.forward = v.canGoForward(); state.url = target
+                        if (gate.documentUrl()?.let { it != target } == true) {
                             revoke()
-                            bindDocument(view, url)
+                            bindDocument(v, target)
                         }
                     }
-                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                        if (!request.isForMainFrame) return false
-                        if (policy.allows(request.url.toString())) {
-                            state.navigation(request.url.toString(), request.method)
+                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                        val r = request ?: return false
+                        if (!r.isForMainFrame) return false
+                        if (policy.allows(r.url.toString())) {
+                            state.navigation(r.url.toString(), r.method)
                             return false
                         }
                         revoke()
                         loading = false
                         state.firstContent = true
-                        if (policy.external(request.url.toString())) state.externalUrl = request.url.toString()
+                        if (policy.external(r.url.toString())) state.externalUrl = r.url.toString()
                         else state.fail("网站请求打开其他应用，请使用浏览器继续")
                         return true
                     }
-                    override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) { if (web === view && request.isForMainFrame) { revoke(); state.fail("网页暂时无法加载，请检查网络后重试") } }
-                    override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, error: WebResourceResponse) { if (web === view && request.isForMainFrame && error.statusCode >= 400) { revoke(); state.fail("网站返回 ${error.statusCode}") } }
-                    override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: android.net.http.SslError) { handler.cancel(); if (web === view) { revoke(); state.fail("网站证书验证失败") } }
-                    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean { if (web === view) { revoke(); state.history = null; canGoBack = false; state.fail("网页进程已退出，请重试"); web = null }; view.destroy(); return true }
+                    override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) { if (web === view && request?.isForMainFrame == true) { revoke(); state.fail("网页暂时无法加载，请检查网络后重试") } }
+                    override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, error: WebResourceResponse?) { if (web === view && request?.isForMainFrame == true && (error?.statusCode ?: 0) >= 400) { revoke(); state.fail("网站返回 ${error?.statusCode}") } }
+                    override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) { handler?.cancel(); if (web === view) { revoke(); state.fail("网站证书验证失败") } }
+                    override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean { if (web === view) { revoke(); state.history = null; canGoBack = false; state.fail("网页进程已退出，请重试"); web = null }; view?.destroy(); return true }
                 }
                 view.webChromeClient = object : WebChromeClient() {
-                    override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
-                        val document = if (policy.browser) view.url else gate.document()
+                    override fun onShowFileChooser(view: WebView?, callback: ValueCallback<Array<Uri>>?, params: WebChromeClient.FileChooserParams?): Boolean {
+                        val cb = callback ?: return false
+                        val v = view ?: return false
+                        val document = if (policy.browser) v.url else gate.document()
                         val epoch = documentEpoch
                         val job = scope.launch {
-                            val uri = try { if (active() && policy.allows(view.url.orEmpty()) && interaction.confirm("选择文件", "允许 ${pkg.manifest.name} 向当前网页提供你选择的文件？")) interaction.pick(params.acceptTypes.filter { it.isNotBlank() }.take(8).toTypedArray().ifEmpty { arrayOf("*/*") }) else null } catch (_: Exception) { null }
-                            val stillCurrent = epoch == documentEpoch && document != null && (if (policy.browser) view.url == document && web === view else gate.current(document)) && active() && policy.allows(view.url.orEmpty())
-                            callback.onReceiveValue(if (stillCurrent) uri?.let { arrayOf(it) } else null)
+                            val uri = try { if (active() && policy.allows(v.url.orEmpty()) && interaction.confirm("选择文件", "允许 ${pkg.manifest.name} 向当前网页提供你选择的文件？")) interaction.pick(params?.acceptTypes.orEmpty().filter { it.isNotBlank() }.take(8).toTypedArray().ifEmpty { arrayOf("*/*") }) else null } catch (_: Exception) { null }
+                            val stillCurrent = epoch == documentEpoch && document != null && (if (policy.browser) v.url == document && web === v else gate.current(document)) && active() && policy.allows(v.url.orEmpty())
+                            cb.onReceiveValue(if (stillCurrent) uri?.let { arrayOf(it) } else null)
                         }; jobs.add(job); job.invokeOnCompletion { jobs.remove(job) }; return true
                     }
                 }

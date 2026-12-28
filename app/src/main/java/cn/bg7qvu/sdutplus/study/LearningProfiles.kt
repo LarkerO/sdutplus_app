@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewFeature
+import cn.bg7qvu.sdutplus.webview.X5ProfileCookies
 import java.util.UUID
 
 /** Never reuse a retired profile, even when WebView still holds it during an exit animation. */
@@ -31,6 +32,7 @@ internal object LearningProfiles {
         val storage = prefs(context)
         return storage.getString(id, null) ?: ("learning-" + UUID.randomUUID()).also {
             storage.edit().putString(id, it).apply()
+            X5ProfileCookies.ensureProfile(context, it)
         }
     }
 
@@ -55,10 +57,15 @@ internal object LearningProfiles {
         val storage = prefs(context)
         for (id in storage.all.keys.filter { it.startsWith("old:learning-") }) {
             runCatching {
-                if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
-                val profiles = ProfileStore.getInstance()
                 val name = id.removePrefix("old:")
-                if (name !in profiles.allProfileNames || profiles.deleteProfile(name)) storage.edit().remove(id).apply()
+                X5ProfileCookies.deleteProfile(context, name)
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                    val profiles = ProfileStore.getInstance()
+                    if (name in profiles.allProfileNames) {
+                        profiles.deleteProfile(name)
+                    }
+                }
+                storage.edit().remove(id).apply()
             }
         }
     }

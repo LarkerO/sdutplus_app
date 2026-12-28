@@ -9,11 +9,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.webkit.ProfileStore
-import androidx.webkit.WebViewFeature
 import cn.bg7qvu.sdutplus.manager.UserManager
 import cn.bg7qvu.sdutplus.study.*
 import cn.bg7qvu.sdutplus.ui.system.*
+import cn.bg7qvu.sdutplus.webview.X5ProfileCookies
 import kotlinx.coroutines.*
 
 @Composable
@@ -41,17 +40,13 @@ internal fun CompanionLogin(account: String, dismiss: () -> Unit, save: (List<Le
                     message = ""
                     scope.launch {
                         try {
-                            check(WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-                                "请更新 Android System WebView"
-                            }
                             val session = CompanionSession()
                             val rows = session.read(username, password)
                             if (sessions.isCurrent(token)) draft = session to rows
                         } catch (e: CancellationException) { throw e }
                         catch (_: CompanionSession.Rejected) { message = "登录失败，请核对课程伴侣账号和密码。请使用课程伴侣 App 的登录信息。" }
                         catch (_: Exception) {
-                            message = if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE))
-                                "请更新 Android System WebView" else "未能登录或读取完整列表，请检查网络后重试。原数据已保留。"
+                            message = "未能登录或读取完整列表，请检查网络后重试。原数据已保留。"
                         } finally { password = ""; busy = false }
                     }
                 }) { Text(if (busy) "正在登录并读取…" else "登录并读取作业、测试和互评") }
@@ -67,14 +62,13 @@ internal fun CompanionLogin(account: String, dismiss: () -> Unit, save: (List<Le
                         try {
                             LearningProfiles.retire(context, account, LearningSite.ETC)
                             val name = LearningProfiles.get(context, account, LearningSite.ETC)
-                            val manager = ProfileStore.getInstance().getOrCreateProfile(name).cookieManager
                             for (cookie in session.cookies()) {
-                                manager.setCookie("https://etcnew.sdut.edu.cn" + cookie.path, cookie.toString())
+                                X5ProfileCookies.setCookie(context, name, "https://etcnew.sdut.edu.cn" + cookie.path, cookie.toString())
                             }
-                            manager.flush()
+                            X5ProfileCookies.flush()
                             save(rows)
                             close()
-                        } catch (_: Exception) { message = "未能保存登录状态，请更新系统 WebView 后重试。" }
+                        } catch (_: Exception) { message = "未能保存登录状态，请重试。" }
                     }
                 }, onDismiss = { draft = null }, confirmText = "确认导入")
         }

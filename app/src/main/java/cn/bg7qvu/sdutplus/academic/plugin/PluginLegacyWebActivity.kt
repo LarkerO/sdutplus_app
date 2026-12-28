@@ -7,7 +7,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Message
 import android.os.SystemClock
-import android.webkit.*
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -18,6 +17,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import cn.bg7qvu.sdutplus.ui.theme.CourseSelectorTheme
+import com.tencent.smtt.export.external.interfaces.SslError
+import com.tencent.smtt.export.external.interfaces.SslErrorHandler
+import com.tencent.smtt.export.external.interfaces.WebResourceError
+import com.tencent.smtt.export.external.interfaces.WebResourceRequest
+import com.tencent.smtt.export.external.interfaces.WebResourceResponse
+import com.tencent.smtt.sdk.CookieManager
+import com.tencent.smtt.sdk.WebChromeClient
+import com.tencent.smtt.sdk.WebView
+import com.tencent.smtt.sdk.WebViewClient
 
 /** Legacy browsing shares cookies with native requests through the private service, never through JS. */
 class PluginLegacyWebActivity : ComponentActivity() {
@@ -42,44 +50,46 @@ class PluginLegacyWebActivity : ComponentActivity() {
             settings.apply {
                 javaScriptEnabled = true; domStorageEnabled = true
                 allowFileAccess = false; allowContentAccess = false
-                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 mediaPlaybackRequiresUserGesture = true
                 setSupportMultipleWindows(false)
                 builtInZoomControls = true; displayZoomControls = false
             }
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
             webChromeClient = object : WebChromeClient() {
-                override fun onProgressChanged(view: WebView, newProgress: Int) { this@PluginLegacyWebActivity.progress = newProgress / 100f }
+                override fun onProgressChanged(view: WebView?, newProgress: Int) { this@PluginLegacyWebActivity.progress = newProgress / 100f }
             }
             webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                    val target = request.url.toString()
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val target = request?.url?.toString().orEmpty()
                     if (policy.allows(target)) return false
                     external = target.takeIf(policy::external).orEmpty()
-                    if (external.isBlank()) error = "此链接需要在学习通官方应用中打开"
+                    if (external.isBlank()) error = "此链接需要在官方应用中打开"
                     return true
                 }
-                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                    if (request.isForMainFrame && !policy.allows(request.url.toString())) return WebResourceResponse(
+                override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                    val r = request ?: return null
+                    if (r.isForMainFrame && !policy.allows(r.url.toString())) return WebResourceResponse(
                         "text/plain", "UTF-8", 403, "Outside declared origins", emptyMap(), "此网页不在插件声明范围内".byteInputStream())
-                    if (request.isForMainFrame) canReplay = request.method.equals("GET", true)
+                    if (r.isForMainFrame) canReplay = r.method.equals("GET", true)
                     return null
                 }
-                override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-                    if (!policy.allows(url)) { view.stopLoading(); external = url.takeIf(policy::external).orEmpty(); return }
-                    currentUrl = url; error = ""
+                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    val target = url.orEmpty()
+                    if (!policy.allows(target)) { view?.stopLoading(); external = target.takeIf(policy::external).orEmpty(); return }
+                    currentUrl = target; error = ""
                 }
-                override fun onPageFinished(view: WebView, url: String) { CookieManager.getInstance().flush() }
-                override fun onReceivedError(view: WebView, request: WebResourceRequest, failure: WebResourceError) {
-                    if (request.isForMainFrame) { error = "网页加载失败，请检查网络后重试"; this@PluginLegacyWebActivity.progress = 1f }
+                override fun onPageFinished(view: WebView?, url: String?) { CookieManager.getInstance().flush() }
+                override fun onReceivedError(view: WebView?, request: WebResourceRequest?, failure: WebResourceError?) {
+                    if (request?.isForMainFrame == true) { error = "网页加载失败，请检查网络后重试"; this@PluginLegacyWebActivity.progress = 1f }
                 }
-                override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, failure: android.net.http.SslError) {
-                    handler.cancel(); error = "网站证书校验失败"
+                override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, failure: SslError?) {
+                    handler?.cancel(); error = "网站证书校验失败"
                 }
-                override fun onFormResubmission(view: WebView, dontResend: Message, resend: Message) {
-                    dontResend.sendToTarget(); canReplay = false; error = "请回到入口继续，上次提交不会自动重发"
+                override fun onFormResubmission(view: WebView?, dontResend: Message?, resend: Message?) {
+                    dontResend?.sendToTarget(); canReplay = false; error = "请回到入口继续，上次提交不会自动重发"
                 }
-                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
                     finish(); return true
                 }
             }
@@ -111,7 +121,6 @@ class PluginLegacyWebActivity : ComponentActivity() {
                 }
             }
         }
-        // A process recreation has no page ticket. Never replay a submitted document.
         browser?.loadUrl(policy.initialUrl)
     }
 

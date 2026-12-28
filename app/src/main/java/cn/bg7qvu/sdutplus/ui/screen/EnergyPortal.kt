@@ -1,6 +1,5 @@
 package cn.bg7qvu.sdutplus.ui.screen
 
-import android.webkit.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -8,14 +7,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
+import cn.bg7qvu.sdutplus.manager.SessionToken
 import cn.bg7qvu.sdutplus.study.*
 import cn.bg7qvu.sdutplus.ui.system.*
+import cn.bg7qvu.sdutplus.webview.X5ProfileCookies
+import com.tencent.smtt.export.external.interfaces.WebResourceError
+import com.tencent.smtt.export.external.interfaces.WebResourceRequest
+import com.tencent.smtt.export.external.interfaces.WebResourceResponse
+import com.tencent.smtt.sdk.WebChromeClient
+import com.tencent.smtt.sdk.WebView
+import com.tencent.smtt.sdk.WebViewClient
 import kotlinx.coroutines.CancellationException
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.coroutines.launch
-import cn.bg7qvu.sdutplus.manager.SessionToken
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal sealed class EnergyPage(val title: String) {
     object Login : EnergyPage("后勤服务登录")
@@ -39,10 +43,7 @@ internal fun EnergyPortal(token: SessionToken, page: EnergyPage, dismiss: (Boole
     val scope = rememberCoroutineScope()
     var task by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val c = LocalContext.current
-    if (!remember { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }) {
-        SystemConfirmDialog("请更新系统 WebView", "登录和缴费需要独立的网页环境。", { dismiss(false) }, { dismiss(false) }, showCancel = false)
-        return
-    }
+    val profileName = remember(account) { LearningProfiles.energy(c, account) }
     var queryView by remember { mutableStateOf<WebView?>(null) }
     val pay = page as? EnergyPage.Pay
     var preparing by remember { mutableStateOf(pay != null) }
@@ -94,11 +95,16 @@ internal fun EnergyPortal(token: SessionToken, page: EnergyPage, dismiss: (Boole
                             var triedRecordsLogin = false
                             lateinit var prepare: () -> Unit
                             val portalClient = object : WebViewClient() {
-                                override fun onPageFinished(view: WebView, url: String) {
-                                    if (!waitingForLogin || url != ENERGY_QUERY || view.url != url) return
-                                    view.evaluateJavascript("""location.href === '$ENERGY_QUERY' &&
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    val v = view ?: return
+                                    val target = url.orEmpty()
+                                    if (energyNavigation(target, pay != null)) {
+                                        X5ProfileCookies.snapshot(c, profileName, listOf(ENERGY_ROOT, target))
+                                    }
+                                    if (!waitingForLogin || target != ENERGY_QUERY || v.url != target) return
+                                    v.evaluateJavascript("""location.href === '$ENERGY_QUERY' &&
                                         !!document.querySelector('#form1 #RadioButtonList2_0')""") { ok ->
-                                        if (ok == "true" && waitingForLogin && view.url == ENERGY_QUERY) {
+                                        if (ok == "true" && waitingForLogin && v.url == ENERGY_QUERY) {
                                             waitingForLogin = false
                                             EnergyAuth.verified(c, token)
                                             if (pay != null) { resumed = true; prepare() } else dismiss(true)
@@ -106,19 +112,21 @@ internal fun EnergyPortal(token: SessionToken, page: EnergyPage, dismiss: (Boole
                                     }
                                 }
 
-                                // WebView skips shouldOverrideUrlLoading for form POSTs.
-                                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                                    val target = request.url
-                                    if ((request.isForMainFrame || target.scheme == "http") &&
+                                override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                                    val r = request ?: return null
+                                    val target = r.url
+                                    if ((r.isForMainFrame || target.scheme == "http") &&
                                         !energyNavigation(target.toString(), pay != null)) {
                                         return WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(),
                                             "已拦截未知地址，请返回核对缴费记录。".byteInputStream())
                                     }
                                     return null
                                 }
-                                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                                    if (!request.isForMainFrame) return false
-                                    val url = request.url.toString()
+
+                                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                    val r = request ?: return false
+                                    if (!r.isForMainFrame) return false
+                                    val url = r.url.toString()
                                     if (page == EnergyPage.Records && !triedRecordsLogin && energyLoginRedirect(url)) {
                                         triedRecordsLogin = true
                                         task = scope.launch {
@@ -131,19 +139,23 @@ internal fun EnergyPortal(token: SessionToken, page: EnergyPage, dismiss: (Boole
                                     hint = "已拦截非学校页面。若已提交订单，请先检查缴费记录。"
                                     return true
                                 }
-                                override fun onPageStarted(view: WebView, url: String, icon: android.graphics.Bitmap?) {
-                                    if (!energyNavigation(url, pay != null)) {
-                                        view.stopLoading()
+
+                                override fun onPageStarted(view: WebView?, url: String?, icon: android.graphics.Bitmap?) {
+                                    val target = url.orEmpty()
+                                    if (!energyNavigation(target, pay != null)) {
+                                        view?.stopLoading()
                                         hint = "已停止打开未知页面，请核对缴费记录。"
-                                    } else if (url.startsWith("http:")) {
-                                        hint = "未加密连接 · ${url.toHttpUrlOrNull()?.host}，请勿输入密码或银行卡信息。"
+                                    } else if (target.startsWith("http:")) {
+                                        hint = "未加密连接 · ${target.toHttpUrlOrNull()?.host}，请勿输入密码或银行卡信息。"
                                     }
                                 }
-                                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                                    if (request.isForMainFrame) hint = "页面加载失败。若已提交，请先核对缴费记录，避免重复下单。"
+
+                                override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                                    if (request?.isForMainFrame == true) hint = "页面加载失败。若已提交，请先核对缴费记录，避免重复下单。"
                                 }
-                                override fun onFormResubmission(view: WebView, dontResend: android.os.Message, resend: android.os.Message) {
-                                    dontResend.sendToTarget()
+
+                                override fun onFormResubmission(view: WebView?, dontResend: android.os.Message?, resend: android.os.Message?) {
+                                    dontResend?.sendToTarget()
                                 }
                             }
                             webViewClient = portalClient
@@ -156,7 +168,6 @@ internal fun EnergyPortal(token: SessionToken, page: EnergyPage, dismiss: (Boole
                                         val result = browser.flow.query(context, token, path)
                                         result.recharge(path)
                                         hint = "${pay.meter.title} · 请核对房间和金额后提交。财务页可能使用未加密的 HTTP。"
-                                        // Keep the native form, referrer and browser session. Never click the amount submit button.
                                         evaluateJavascript("""(() => {
                                             if (location.href !== '$ENERGY_QUERY') return false;
                                             document.getElementById('LinkButton1').click();
@@ -186,6 +197,7 @@ internal fun EnergyPortal(token: SessionToken, page: EnergyPage, dismiss: (Boole
                             }
                         }
                     }, onRelease = {
+                        X5ProfileCookies.snapshot(c, profileName, listOfNotNull(ENERGY_ROOT, it.url))
                         queryView = null
                         task?.cancel()
                         it.stopLoading()

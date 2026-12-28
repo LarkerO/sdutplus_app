@@ -5,8 +5,8 @@ import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import com.tencent.smtt.sdk.WebView
+import com.tencent.smtt.sdk.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,7 +22,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
-import androidx.webkit.WebViewFeature
 import cn.bg7qvu.sdutplus.BuildConfig
 import cn.bg7qvu.sdutplus.academic.AcademicSession
 import cn.bg7qvu.sdutplus.academic.AcademicSessionKey
@@ -126,7 +125,6 @@ class PluginWebInputDeviceTest {
 
     private fun exercise(embedded: Boolean, production: Boolean) {
         assumeTrue("Use the isolated demo variant", BuildConfig.UI_PREVIEW)
-        if (production) assumeTrue("Production web plugins require a MULTI_PROFILE capable WebView", WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE))
         val oldIme = device.executeShellCommand("settings get secure show_ime_with_hard_keyboard").trim()
         device.executeShellCommand("settings put secure show_ime_with_hard_keyboard 1")
         val loads = AtomicInteger()
@@ -166,7 +164,7 @@ class PluginWebInputDeviceTest {
                                             view = browser
                                             browser.settings.javaScriptEnabled = true
                                             browser.webViewClient = object : WebViewClient() {
-                                                override fun onPageFinished(view: WebView, url: String) { ready = true }
+                                                override fun onPageFinished(view: WebView?, url: String?) { ready = true }
                                             }
                                             browser.loadUrl("$origin/")
                                         }

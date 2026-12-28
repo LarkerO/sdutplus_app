@@ -47,6 +47,10 @@ object AppThemeCoordinator : Application.ActivityLifecycleCallbacks {
         if (Build.VERSION.SDK_INT >= 29) settings.forceDark = android.webkit.WebSettings.FORCE_DARK_OFF
     }
 
+    fun preserveWebContentColors(settings: com.tencent.smtt.sdk.WebSettings) {
+        cn.bg7qvu.sdutplus.webview.OfflineX5Engine.preserveWebContentColors(settings)
+    }
+
     fun wrapContext(base: Context): Context {
         val mode = if (application != null) AppearanceSettingsManager.themeMode else readStored(base)
         if (mode == AppThemeMode.System) return base

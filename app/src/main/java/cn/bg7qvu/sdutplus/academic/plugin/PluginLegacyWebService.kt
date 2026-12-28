@@ -3,8 +3,8 @@ package cn.bg7qvu.sdutplus.academic.plugin
 import android.app.Service
 import android.content.Intent
 import android.os.*
-import android.webkit.CookieManager
-import android.webkit.WebView
+import cn.bg7qvu.sdutplus.webview.OfflineX5Engine
+import com.tencent.smtt.sdk.CookieManager
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.FutureTask
@@ -60,7 +60,7 @@ class PluginLegacyWebService : Service() {
                 throw PluginException(PluginErrorCode.CONFLICT, "另一个网页账号尚未关闭")
             if (LegacyWebRuntime.profile == null) {
                 // This must precede every WebView/CookieManager feature probe in this process.
-                WebView.setDataDirectorySuffix("legacy_$profile")
+                OfflineX5Engine.configureProcessDataDirectorySuffix("legacy_$profile")
                 LegacyWebRuntime.identity = identity
             }
             CookieManager.getInstance().setAcceptCookie(true)

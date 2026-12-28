@@ -131,8 +131,10 @@ class PluginServiceAccounts(private val app: Context) {
         if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
             android.os.Handler(android.os.Looper.getMainLooper()).post { cleanRetiredProfiles() }; return
         }
-        PluginLegacyWebSessions.retire(app, prefs.getStringSet("retiredProfiles", emptySet()).orEmpty())
-        PluginEmbeddedBrowser.retire(app, prefs.getStringSet("retiredProfiles", emptySet()).orEmpty())
+        val retired = prefs.getStringSet("retiredProfiles", emptySet()).orEmpty()
+        PluginLegacyWebSessions.retire(app, retired)
+        PluginEmbeddedBrowser.retire(app, retired)
+        retired.forEach { name -> cn.bg7qvu.sdutplus.webview.X5ProfileCookies.deleteProfile(app, name) }
         if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.MULTI_PROFILE)) return
         synchronized(lock) {
             val remaining = prefs.getStringSet("retiredProfiles", emptySet()).orEmpty().filter { name ->

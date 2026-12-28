@@ -1,26 +1,36 @@
 package cn.bg7qvu.sdutplus.study
 
+import android.annotation.SuppressLint
 import android.content.Context
-import android.webkit.*
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
+import cn.bg7qvu.sdutplus.webview.X5ProfileCookies
+import com.tencent.smtt.export.external.interfaces.WebResourceError
+import com.tencent.smtt.export.external.interfaces.WebResourceRequest
+import com.tencent.smtt.export.external.interfaces.WebResourceResponse
+import com.tencent.smtt.sdk.CookieManager
+import com.tencent.smtt.sdk.WebView
+import com.tencent.smtt.sdk.WebViewClient
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONTokener
 
+@SuppressLint("SetJavaScriptEnabled")
 internal fun energyView(context: Context, account: String): WebView {
-    if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-        throw EnergyQueryError("请更新系统 WebView，以使用独立的后勤登录环境。")
-    }
+    val profile = LearningProfiles.energy(context, account)
     return WebView(context).apply {
-        WebViewCompat.setProfile(this, LearningProfiles.energy(context, account))
+        val webView = this
+        X5ProfileCookies.activate(context, profile, listOf(ENERGY_ROOT, "https://authserver.sdut.edu.cn"))
+        CookieManager.getInstance().apply {
+            setAcceptCookie(true)
+            setAcceptThirdPartyCookies(webView, true)
+        }
         settings.apply {
+            cn.bg7qvu.sdutplus.manager.AppThemeCoordinator.preserveWebContentColors(this)
             javaScriptEnabled = true
             domStorageEnabled = true
             allowContentAccess = false
             allowFileAccess = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            userAgentString = userAgentString.replace(Regex("[(][^)]*[)]")) {
+            mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            userAgentString = userAgentString.orEmpty().replace(Regex("[(][^)]*[)]")) {
                 if ("Android" in it.value) "(Windows NT 10.0; Win64; x64)" else it.value
             }.replace(" Mobile", "").replace(" Version/4.0", "")
         }
@@ -43,7 +53,6 @@ internal fun WebView.readEnergySnapshot(receive: (String?) -> Unit) {
     }
 }
 
-// A login redirects to a fresh query form. Never reuse the old page's state across that boundary.
 internal class EnergyFlow(private val navigate: suspend (EnergyStep?) -> EnergyForm) {
     private var previous: List<EnergyOption>? = null
     private var current: EnergyForm? = null
@@ -77,34 +86,38 @@ internal class EnergyBrowser(val view: WebView, private val previous: WebViewCli
             result.completeExceptionally(error)
         }
         view.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                if (!request.isForMainFrame || request.url.toString() == ENERGY_QUERY) return false
-                reject(request.url.toString())
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val r = request ?: return false
+                if (!r.isForMainFrame || r.url.toString() == ENERGY_QUERY) return false
+                reject(r.url.toString())
                 return true
             }
 
-            override fun onPageStarted(view: WebView, url: String, icon: android.graphics.Bitmap?) {
-                if (url != ENERGY_QUERY) {
-                    view.stopLoading()
-                    reject(url)
+            override fun onPageStarted(view: WebView?, url: String?, icon: android.graphics.Bitmap?) {
+                val target = url.orEmpty()
+                if (target != ENERGY_QUERY) {
+                    view?.stopLoading()
+                    reject(target)
                 } else started = true
             }
 
-            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                if (request.isForMainFrame) result.completeExceptionally(EnergyQueryError("后勤页面加载失败，请检查网络。"))
+            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                if (request?.isForMainFrame == true) result.completeExceptionally(EnergyQueryError("后勤页面加载失败，请检查网络。"))
             }
 
-            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-                if (!request.isForMainFrame) return
+            override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, response: WebResourceResponse?) {
+                if (request?.isForMainFrame != true || response == null) return
                 result.completeExceptionally(if (response.statusCode == 401) EnergyLoginRequired()
                     else EnergyQueryError("后勤服务返回 HTTP ${response.statusCode}，请检查登录状态或稍后重试。"))
             }
 
-            override fun onPageFinished(view: WebView, url: String) {
-                if (result.isCompleted || view.url != url) return
-                if (energyLoginRedirect(url)) { reject(url); return }
-                if (!started || url != ENERGY_QUERY) return
-                view.readEnergySnapshot { html ->
+            override fun onPageFinished(view: WebView?, url: String?) {
+                val v = view ?: return
+                val target = url.orEmpty()
+                if (result.isCompleted || v.url != target) return
+                if (energyLoginRedirect(target)) { reject(target); return }
+                if (!started || target != ENERGY_QUERY) return
+                v.readEnergySnapshot { html ->
                     if (html == null) result.completeExceptionally(EnergyQueryError("未找到电量查询表单，请打开后勤服务检查。"))
                     else result.complete(html)
                 }

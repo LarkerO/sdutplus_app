@@ -1,20 +1,25 @@
 package cn.bg7qvu.sdutplus.ui.screen
 
-import android.webkit.*
+import android.annotation.SuppressLint
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
 import cn.bg7qvu.sdutplus.study.*
 import cn.bg7qvu.sdutplus.ui.system.*
+import cn.bg7qvu.sdutplus.webview.X5ProfileCookies
+import cn.bg7qvu.sdutplus.webview.installX5MessageBridge
+import com.tencent.smtt.export.external.interfaces.WebResourceError
+import com.tencent.smtt.export.external.interfaces.WebResourceRequest
+import com.tencent.smtt.sdk.CookieManager
+import com.tencent.smtt.sdk.WebView
+import com.tencent.smtt.sdk.WebViewClient
 import kotlinx.coroutines.delay
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
@@ -118,19 +123,22 @@ internal fun sportsUrl(raw: String) = raw.toHttpUrlOrNull()?.let {
     !it.isHttps && it.port == 80 && it.host == "tcenter.sdut.edu.cn" && it.username.isEmpty() && it.password.isEmpty()
 } == true
 
+@SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun ServicePortal(account: String, site: String, dismiss: () -> Unit) {
     val pe = site != SEATS
     val temporary = site == HTTP_SPORTS
     fun allowed(url: String) = if (pe) sportsUrl(url) else LearningSite.CX.accepts(url, true)
-    if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) ||
-        (pe && !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))) {
-        SystemConfirmDialog("请更新系统 WebView", "当前版本无法隔离平台登录环境。", dismiss, dismiss, showCancel = false)
-        return
-    }
     val context = LocalContext.current
     val state = LocalSports.current
     val entry = if (pe) "$site/#/" else SEATS
+    val profileName = remember(account, site) {
+        if (temporary) LearningProfiles.temporary(context)
+        else LearningProfiles.get(context, account, LearningSite.CX)
+    }
+    val trackedOrigins = remember(pe, site) {
+        if (pe) listOf(site) else LearningSite.CX.domains.map { "https://$it" } + SEATS
+    }
     var view by remember { mutableStateOf<WebView?>(null) }
     var pending by remember { mutableStateOf<String?>(null) }
     var hint by remember { mutableStateOf(if (pe) "请确认登录本人账号，再同步预约和成绩。本次会话内显示。" else
@@ -165,34 +173,27 @@ private fun ServicePortal(account: String, site: String, dismiss: () -> Unit) {
                 }
                 AndroidView(modifier = Modifier.fillMaxWidth().weight(1f), factory = { ctx ->
                     WebView(ctx).apply {
+                        val webView = this
                         view = this
                         LearningProfiles.clean(ctx)
-                        WebViewCompat.setProfile(this, if (temporary) LearningProfiles.temporary(ctx)
-                            else LearningProfiles.get(ctx, account, LearningSite.CX))
+                        X5ProfileCookies.activate(ctx, profileName, trackedOrigins, temporary = temporary)
+                        CookieManager.getInstance().apply {
+                            setAcceptCookie(true)
+                            setAcceptThirdPartyCookies(webView, true)
+                        }
                         settings.apply {
+                            cn.bg7qvu.sdutplus.manager.AppThemeCoordinator.preserveWebContentColors(this)
                             javaScriptEnabled = true
                             domStorageEnabled = true
                             allowFileAccess = false
                             allowContentAccess = false
-                            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                            mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
                         }
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(v: WebView, req: WebResourceRequest): Boolean {
-                                val url = req.url.toString()
-                                if (!req.isForMainFrame || allowed(url)) return false
-                                hint = "仅可在当前平台内浏览。"
-                                return true
-                            }
-                            override fun onReceivedError(v: WebView, req: WebResourceRequest, error: WebResourceError) {
-                                if (req.isForMainFrame) hint = "官网加载失败，请检查网络后点击首页重试。"
-                            }
-                        }
-                        if (pe) WebViewCompat.addWebMessageListener(this, "sdutSports", setOf(site)) { sender, msg, origin, main, _ ->
-                            if (!main || sender !== view || !allowed(origin.toString()) || !allowed(sender.url.orEmpty()) ||
-                                pending == null) return@addWebMessageListener
-                            val data = runCatching { JSONObject(requireNotNull(msg.data).also { require(it.length < 128000) }) }
-                                .getOrNull() ?: return@addWebMessageListener
-                            if (data.optString("id") != pending) return@addWebMessageListener
+                        if (pe) installX5MessageBridge("sdutSports") { rawMsg ->
+                            if (view !== this@apply || !allowed(url.orEmpty()) || pending == null) return@installX5MessageBridge
+                            val data = runCatching { JSONObject(rawMsg.also { require(it.length < 128000) }) }
+                                .getOrNull() ?: return@installX5MessageBridge
+                            if (data.optString("id") != pending) return@installX5MessageBridge
                             pending = null
                             hint = when {
                                 data.optBoolean("login") -> {
@@ -210,9 +211,35 @@ private fun ServicePortal(account: String, site: String, dismiss: () -> Unit) {
                                 else -> "同步失败，请检查网络后重试。"
                             }
                         }
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
+                                val r = req ?: return false
+                                val url = r.url.toString()
+                                if (!r.isForMainFrame || allowed(url)) return false
+                                hint = "仅可在当前平台内浏览。"
+                                return true
+                            }
+                            override fun onPageFinished(v: WebView?, address: String?) {
+                                if (!temporary && address != null && allowed(address)) {
+                                    X5ProfileCookies.snapshot(ctx, profileName, trackedOrigins + address)
+                                }
+                            }
+                            override fun onReceivedError(v: WebView?, req: WebResourceRequest?, error: WebResourceError?) {
+                                if (req?.isForMainFrame == true) hint = "官网加载失败，请检查网络后点击首页重试。"
+                            }
+                        }
                         loadUrl(entry)
                     }
-                }, onRelease = { view = null; it.stopLoading(); it.destroy(); if (temporary) LearningProfiles.clean(context) })
+                }, onRelease = {
+                    if (!temporary) X5ProfileCookies.snapshot(context, profileName, trackedOrigins + listOfNotNull(it.url))
+                    view = null
+                    it.stopLoading()
+                    it.destroy()
+                    if (temporary) {
+                        X5ProfileCookies.deleteProfile(context, profileName)
+                        LearningProfiles.clean(context)
+                    }
+                })
             }
         }
     }

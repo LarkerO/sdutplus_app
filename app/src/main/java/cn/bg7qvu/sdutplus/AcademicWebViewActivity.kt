@@ -5,18 +5,7 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.os.Build
-import android.webkit.CookieManager
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.webkit.WebResourceResponse
-import android.webkit.WebResourceError
-import android.webkit.WebChromeClient
-import cn.bg7qvu.sdutplus.academic.AcademicUrlPolicy
-import cn.bg7qvu.sdutplus.academic.AcademicRedirects
-import cn.bg7qvu.sdutplus.academic.AcademicPasswordLoginGateway
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -24,9 +13,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.School
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -37,30 +26,41 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import android.view.ViewGroup
 import androidx.core.view.doOnLayout
+import cn.bg7qvu.sdutplus.academic.AcademicPasswordLoginGateway
+import cn.bg7qvu.sdutplus.academic.AcademicRedirects
+import cn.bg7qvu.sdutplus.academic.AcademicUrlPolicy
+import cn.bg7qvu.sdutplus.login.WebLoginNavigation
 import cn.bg7qvu.sdutplus.ui.system.GlassPageScaffold
 import cn.bg7qvu.sdutplus.ui.system.SystemIconButton
 import cn.bg7qvu.sdutplus.ui.system.SystemPrimaryButton
 import cn.bg7qvu.sdutplus.ui.theme.CourseSelectorTheme
-import cn.bg7qvu.sdutplus.login.WebLoginNavigation
-import cn.bg7qvu.sdutplus.ui.screen.WebLoginAddressBar
+import cn.bg7qvu.sdutplus.webview.OfflineX5Engine
+import com.tencent.smtt.export.external.interfaces.WebResourceError
+import com.tencent.smtt.export.external.interfaces.WebResourceRequest
+import com.tencent.smtt.export.external.interfaces.WebResourceResponse
+import com.tencent.smtt.sdk.CookieManager
+import com.tencent.smtt.sdk.WebChromeClient
+import com.tencent.smtt.sdk.WebSettings
+import com.tencent.smtt.sdk.WebView
+import com.tencent.smtt.sdk.WebViewClient
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
- * Interactive login browser for captcha and SSO pages. Navigation may cross
- * domains; cookie export remains bound to the configured academic address.
- * It has no JavaScript bridge and uses a separate WebView storage directory.
+ * Interactive login browser for captcha and SSO security challenges.
+ * Uses the offline Tencent X5 kernel in an isolated `:academic_webview` process.
  */
 class AcademicWebViewActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: android.content.Context) {
         super.attachBaseContext(cn.bg7qvu.sdutplus.manager.AppThemeCoordinator.wrapContext(newBase))
     }
+
     companion object {
         const val EXTRA_START_URL = "academic_webview_start_url"
         const val EXTRA_ALLOWED_HOSTS = "academic_webview_allowed_hosts"
@@ -106,8 +106,8 @@ class AcademicWebViewActivity : ComponentActivity() {
             return
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && !suffixConfigured) {
-            WebView.setDataDirectorySuffix("academic")
+        if (!suffixConfigured) {
+            OfflineX5Engine.configureProcessDataDirectorySuffix("academic")
             suffixConfigured = true
         }
         val browser = createWebView()
@@ -117,7 +117,7 @@ class AcademicWebViewActivity : ComponentActivity() {
                 BackHandler { navigateBack() }
                 val keyboardOpen = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
                 GlassPageScaffold(
-                    title = "教务网页登录",
+                    title = "统一认证辅助验证",
                     subtitle = Uri.parse(currentUrl).host,
                     modifier = Modifier.imePadding(),
                     topBar = {
@@ -125,25 +125,24 @@ class AcademicWebViewActivity : ComponentActivity() {
                             verticalAlignment = Alignment.CenterVertically) {
                             IconButton(::navigateBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
                             Column(Modifier.weight(1f)) {
-                                Text("教务网页登录", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                Text("统一认证辅助验证", maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.titleMedium)
                                 if (!keyboardOpen) Text(Uri.parse(currentUrl).host.orEmpty(), maxLines = 1,
                                     overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            IconButton({ browser.loadUrl(startUrl) }) { Icon(Icons.Default.School, "教务入口") }
+                            IconButton({ browser.loadUrl(startUrl) }) { Icon(Icons.Default.School, "认证入口") }
                             IconButton({ browser.reload() }) { Icon(Icons.Default.Refresh, "刷新网页") }
                             if (keyboardOpen) androidx.compose.material3.TextButton(::finishWithCookie) { Text("完成") }
                         }
                     },
                     onBack = ::navigateBack,
                     actions = {
-                        SystemIconButton(Icons.Default.School, "教务入口", { browser.loadUrl(startUrl) })
+                        SystemIconButton(Icons.Default.School, "认证入口", { browser.loadUrl(startUrl) })
                         SystemIconButton(Icons.Default.Refresh, "刷新网页", { browser.reload() })
                     }
                 ) { padding ->
                     Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp)) {
-
                         Spacer(Modifier.height(8.dp))
                         if (loadingProgress < 1f) {
                             LinearProgressIndicator(progress = { loadingProgress }, modifier = Modifier.fillMaxWidth())
@@ -154,39 +153,30 @@ class AcademicWebViewActivity : ComponentActivity() {
                         )
                         if (!keyboardOpen) Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = pageError ?: "进入教务主页后自动返回，也可点“完成登录”",
+                                text = pageError ?: "在学校页面完成验证并进入教务主页后自动返回，也可点“完成验证”",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (pageError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            SystemPrimaryButton("完成登录", ::finishWithCookie, Modifier.fillMaxWidth())
+                            SystemPrimaryButton("完成验证", ::finishWithCookie, Modifier.fillMaxWidth())
                         }
                     }
                 }
             }
         }
         fun loadWhenLaidOut() {
-            browser.post { if (!isFinishing && !isDestroyed) browser.doOnLayout {
-                if (!isFinishing && !isDestroyed && it.width > 0 && it.height > 0) {
-                    val saved = savedInstanceState?.getBundle("browser")
-                    if (saved == null || browser.restoreState(saved) == null) browser.loadUrl(initialUrl)
+            browser.post {
+                if (!isFinishing && !isDestroyed) browser.doOnLayout {
+                    if (!isFinishing && !isDestroyed && it.width > 0 && it.height > 0) {
+                        val saved = savedInstanceState?.getBundle("browser")
+                        if (saved == null || browser.restoreState(saved) == null) browser.loadUrl(initialUrl)
+                    }
                 }
-            } }
+            }
         }
         if (savedInstanceState?.containsKey("browser") == true) {
             loadWhenLaidOut()
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            CookieManager.getInstance().removeAllCookies { loadWhenLaidOut() }
         } else {
-            // Before API 28 WebView has no per-process storage suffix. Clear only
-            // the configured school cookies instead of unrelated browser sessions.
-            for (host in allowedHosts) {
-                val url = Uri.parse(startUrl).scheme + "://" + host + "/"
-                CookieManager.getInstance().getCookie(url).orEmpty().split(';').forEach { part ->
-                    val name = part.substringBefore('=').trim()
-                    if (name.isNotEmpty()) CookieManager.getInstance().setCookie(url, name + "=; Max-Age=0; Path=/")
-                }
-            }
-            loadWhenLaidOut()
+            CookieManager.getInstance().removeAllCookies { loadWhenLaidOut() }
         }
     }
 
@@ -213,43 +203,53 @@ class AcademicWebViewActivity : ComponentActivity() {
             setAcceptThirdPartyCookies(webViewInstance, true)
         }
         webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(view: WebView, newProgress: Int) {
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 loadingProgress = newProgress / 100f
             }
         }
         webViewClient = object : WebViewClient() {
-            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                val target = url.orEmpty()
                 pageError = null
-                currentUrl = url
+                currentUrl = target
                 loadingProgress = 0f
             }
-            override fun onPageFinished(view: WebView, url: String) {
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                val target = url.orEmpty()
                 loadingProgress = 1f
-                currentUrl = url
-                if (view.url == url && pageError == null && !isFinishing) {
-                    if (SdutPortal.isHome(url)) finishWithCookie()
+                currentUrl = target
+                if (view?.url == target && pageError == null && !isFinishing) {
+                    if (SdutPortal.isHome(target)) finishWithCookie()
                 }
             }
-            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                if (request.isForMainFrame) {
+
+            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                if (request?.isForMainFrame == true) {
                     pageError = "网页暂时无法加载，请点击右上角刷新"
                     loadingProgress = 1f
                 }
             }
-            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-                if (request.isForMainFrame) pageError = "网页返回 HTTP ${response.statusCode}，请稍后重试"
-            }
-            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                if (request.url.scheme in setOf("data", "blob", "about") || WebLoginNavigation.isWebUrl(request.url.toString())) return null
-                return WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
-            }
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                return handleNavigation(request.url.toString(), request.isForMainFrame)
+
+            override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, response: WebResourceResponse?) {
+                if (request?.isForMainFrame == true && response != null) {
+                    pageError = "网页返回 HTTP ${response.statusCode}，请稍后重试"
+                }
             }
 
-            @Deprecated("API 21 compatibility")
-            override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
-                return handleNavigation(url, true)
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                val req = request ?: return null
+                if (req.url.scheme in setOf("data", "blob", "about") || WebLoginNavigation.isWebUrl(req.url.toString())) return null
+                return WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
+            }
+
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val req = request ?: return false
+                return handleNavigation(req.url.toString(), req.isForMainFrame)
+            }
+
+            override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                return handleNavigation(url.orEmpty(), true)
             }
         }
     }
@@ -286,7 +286,7 @@ class AcademicWebViewActivity : ComponentActivity() {
     private fun handleNavigation(url: String, mainFrame: Boolean): Boolean {
         if (mainFrame) {
             if (!SdutPortal.allowed(url)) {
-                Toast.makeText(this, "请在学校统一认证或教务系统内完成登录", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "请在学校统一认证或教务系统内完成验证", Toast.LENGTH_SHORT).show()
                 return true
             }
             val source = startUrl.toHttpUrlOrNull()
@@ -297,7 +297,7 @@ class AcademicWebViewActivity : ComponentActivity() {
             }
         }
         if (WebLoginNavigation.isWebUrl(url) || url == "about:blank" || url.startsWith("javascript:", true)) return false
-        if (mainFrame) Toast.makeText(this, "请使用网页方式继续登录", Toast.LENGTH_SHORT).show()
+        if (mainFrame) Toast.makeText(this, "请使用网页方式继续验证", Toast.LENGTH_SHORT).show()
         return true
     }
 
