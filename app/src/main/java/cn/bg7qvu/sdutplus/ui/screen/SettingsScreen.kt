@@ -112,6 +112,7 @@ fun SettingsScreen(
     onAcademicSupport: () -> Unit = {},
     onAcademicPlugins: () -> Unit = {},
     onCampusServices: () -> Unit = {},
+    onCampusProfile: () -> Unit = {},
     hasAccount: Boolean = true,
     onQuickFeedback: () -> Unit = {}
 ) {
@@ -153,11 +154,21 @@ fun SettingsScreen(
                 quotaInfo = quotaInfo,
                 canRefreshCookie = canRefreshCookie,
                 isRefreshingCookie = isRefreshingCookie,
+                onHeaderClick = onCampusProfile,
                 onQuotaClick = onQuotaClick,
                 onRefreshCookieClick = onRefreshCookieClick
             )
 
             InsetGroupedSection(Modifier.moduleEntrance(2), header = "账号与教务") {
+                if (hasAccount) {
+                    SettingsRow(
+                        icon = Icons.Outlined.School,
+                        iconTint = Color(0xFF0A84FF),
+                        title = "校园档案",
+                        subtitle = "学籍信息、个人资料、账号信息与找回密码",
+                        onClick = onCampusProfile
+                    )
+                }
                 SettingsRow(
                     icon = Icons.Outlined.AssignmentInd,
                     iconTint = if (isSuper) Color(0xFF34C759) else Color(0xFF5E5CE6),
@@ -346,6 +357,7 @@ private fun SettingsHeader(
     quotaInfo: String,
     canRefreshCookie: Boolean,
     isRefreshingCookie: Boolean,
+    onHeaderClick: () -> Unit,
     onQuotaClick: () -> Unit,
     onRefreshCookieClick: () -> Unit
 ) {
@@ -358,6 +370,7 @@ private fun SettingsHeader(
             .clip(heroShape)
             .background(cn.bg7qvu.sdutplus.ui.system.glassSurfaceColor())
             .border(0.5.dp, cn.bg7qvu.sdutplus.ui.system.glassBorderColor(), heroShape)
+            .clickable(onClick = onHeaderClick)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -391,11 +404,17 @@ private fun SettingsHeader(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = school.ifBlank { "未选择学校" },
+                    text = if (studentId.isNotBlank()) "${school.ifBlank { "山东理工大学" }} · $studentId" else school.ifBlank { "未选择学校" },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = "查看校园档案",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
         }
 
         androidx.compose.foundation.layout.FlowRow(

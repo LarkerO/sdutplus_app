@@ -11,3 +11,9 @@
 -keep class com.tencent.tbs.** { *; }
 -dontwarn com.tencent.smtt.**
 -dontwarn com.tencent.tbs.**
+
+# MobileSDUTLite (Lysoft) Gson models & X5 JSBridge
+-keep class cn.bg7qvu.sdutplus.lysoft.** { *; }
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}

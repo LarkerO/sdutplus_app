@@ -368,6 +368,7 @@ public class UserManager {
             cn.bg7qvu.sdutplus.study.LearningDeadlines.remove(appContext, storageKey);
             cn.bg7qvu.sdutplus.study.AcademicSnapshotStore.from(appContext, sessionState).removeAccount(storageKey);
             cn.bg7qvu.sdutplus.academic.TeachingPlanCache.removeAccount(appContext, storageKey);
+            cn.bg7qvu.sdutplus.lysoft.LysoftSessionManager.removeAccount(appContext, storageKey);
             cn.bg7qvu.sdutplus.academic.plugin.widget.PluginWidgets.INSTANCE.academicAccountChanged(appContext);
         }
 
@@ -720,7 +721,10 @@ public class UserManager {
      */
     public void clearLoginState() {
         String accountStorageKeyToClear = getCurrentAccountStorageKey();
-        if (appContext != null) cn.bg7qvu.sdutplus.study.LearningProfiles.clear(appContext, accountStorageKeyToClear);
+        if (appContext != null) {
+            cn.bg7qvu.sdutplus.study.LearningProfiles.clear(appContext, accountStorageKeyToClear);
+            cn.bg7qvu.sdutplus.lysoft.LysoftSessionManager.onLogout(appContext, accountStorageKeyToClear);
+        }
         if (currentSchool != null) {
             cn.bg7qvu.sdutplus.academic.AcademicGatewayFactory.INSTANCE.invalidate(currentSchool, accountStorageKeyToClear);
         }

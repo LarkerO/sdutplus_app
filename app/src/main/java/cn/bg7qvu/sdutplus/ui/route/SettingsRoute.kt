@@ -91,6 +91,7 @@ fun SettingsRoute(
     val context = LocalContext.current
     
     var studentName by remember { mutableStateOf("") }
+    var studentId by remember { mutableStateOf("") }
     var schoolName by remember { mutableStateOf("") }
     
     // UI States
@@ -109,6 +110,7 @@ fun SettingsRoute(
     var showStartupPageDialog by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var showClassQuietDialog by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var showTeachingPlanSettings by remember { mutableStateOf(false) }
+    var showCampusProfile by remember { mutableStateOf(false) }
     val classQuietManager = remember(context) { cn.bg7qvu.sdutplus.schedule.ClassQuietManager.get(context) }
     val pageRevision by PluginPages.revision.collectAsState()
     val startupPages = remember(pageRevision) { PluginPages.registry.pages() }
@@ -152,6 +154,7 @@ fun SettingsRoute(
         val school = userManager.currentSchool
 
         studentName = name ?: "同学"
+        studentId = userManager.studentId ?: ""
         schoolName = school?.name ?: "未选择"
 
         val maxStudents = StudentLimitManager.MAX_STUDENTS
@@ -265,11 +268,20 @@ fun SettingsRoute(
     }
     
     if (showTeachingPlanSettings) cn.bg7qvu.sdutplus.ui.screen.TeachingPlanSettings { showTeachingPlanSettings = false }
+    if (showCampusProfile && hasAccount) {
+        cn.bg7qvu.sdutplus.lysoft.CampusProfileSubpage(
+            account = session.token.accountStorageKey,
+            fallbackStudentName = studentName,
+            fallbackStudentId = studentId,
+            onDismiss = { showCampusProfile = false }
+        )
+    }
     SettingsScreen(
         onTeachingPlanSettings = { showTeachingPlanSettings = true },
+        onCampusProfile = { showCampusProfile = true },
         hasAccount = hasAccount,
         studentName = studentName,
-        studentId = "",
+        studentId = studentId,
         schoolName = schoolName,
         currentVersion = currentVersion,
         onSchoolSelect = {

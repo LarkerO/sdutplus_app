@@ -11,6 +11,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import cn.bg7qvu.sdutplus.lysoft.LightAppBrowserSubpage
+import cn.bg7qvu.sdutplus.lysoft.LightAppItem
+import cn.bg7qvu.sdutplus.lysoft.LightAppManageDialog
+import cn.bg7qvu.sdutplus.lysoft.lightAppsDirectoryItems
+import cn.bg7qvu.sdutplus.lysoft.rememberLysoftController
+import cn.bg7qvu.sdutplus.lysoft.triggerUnifiedAuthRecovery
 import cn.bg7qvu.sdutplus.study.*
 import cn.bg7qvu.sdutplus.ui.system.*
 import cn.bg7qvu.sdutplus.webview.X5ProfileCookies
@@ -63,10 +69,13 @@ internal fun CampusServices(account: String) {
     var portal by remember { mutableStateOf<String?>(null) }
     var clear by remember { mutableStateOf(false) }
     var teachingPlan by remember(account) { mutableStateOf(false) }
+    var managingLightApp by remember(account) { mutableStateOf<LightAppItem?>(null) }
     val sports = LocalSports.current
     val context = LocalContext.current
     val tabs = listOf("体测", "校园跑", "宿舍", "其他")
     var selected by rememberSaveable(account) { mutableIntStateOf(0) }
+    val (lysoftController, lysoftState) = rememberLysoftController(account, autoSync = selected == 3)
+    val triggerRelogin = triggerUnifiedAuthRecovery()
     val lists = tabs.map { rememberLazyListState() }
     GlassPageScaffold("功能", subtitle = "校园服务") { padding ->
         Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())
@@ -92,18 +101,26 @@ internal fun CampusServices(account: String) {
                     }
                     1 -> item { CampusRunPanel(account, sports.running) }
                     2 -> item { DormRecordsPanel(account, sports.dorm) }
-                    3 -> item {
-                        InsetGroupedSection(header = "教务") {
-                            InsetGroupedRow("教学执行计划查看", subtitle = "课程列表、修读要求与计划 PDF · 复用教务登录",
-                                showDivider = false, onClick = { teachingPlan = true })
+                    3 -> {
+                        item(key = "builtin-academic-library") {
+                            InsetGroupedSection(header = "教务") {
+                                InsetGroupedRow("教学执行计划查看", subtitle = "课程列表、修读要求与计划 PDF · 复用教务登录",
+                                    showDivider = false, onClick = { teachingPlan = true })
+                            }
+                            Spacer(Modifier.height(SectionSpacing))
+                            InsetGroupedSection(header = "图书馆") {
+                                InsetGroupedRow("座位预约", subtitle = "使用学习通登录，在官网预约、查看记录或取消预约",
+                                    showDivider = false, onClick = { portal = SEATS })
+                            }
+                            Text("没有权限？请在学习通检查绑定单位是否包含「山东理工大学图书馆」，绑定后重新登录。",
+                                Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
                         }
-                        Spacer(Modifier.height(SectionSpacing))
-                        InsetGroupedSection(header = "图书馆") {
-                            InsetGroupedRow("座位预约", subtitle = "使用学习通登录，在官网预约、查看记录或取消预约",
-                                showDivider = false, onClick = { portal = SEATS })
-                        }
-                        Text("没有权限？请在学习通检查绑定单位是否包含「山东理工大学图书馆」，绑定后重新登录。",
-                            Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+                        lightAppsDirectoryItems(
+                            state = lysoftState,
+                            controller = lysoftController,
+                            onManageApp = { managingLightApp = it },
+                            onReloginUnified = triggerRelogin
+                        )
                     }
                 }
             }
@@ -117,6 +134,17 @@ internal fun CampusServices(account: String) {
         }, onDismiss = { clear = false })
     portal?.let { ServicePortal(account, it) { portal = null } }
     if (teachingPlan) TeachingPlanScreen(account, dismiss = { teachingPlan = false })
+    LightAppManageDialog(
+        app = managingLightApp,
+        state = lysoftState,
+        controller = lysoftController,
+        onDismiss = { managingLightApp = null }
+    )
+    LightAppBrowserSubpage(
+        controller = lysoftController,
+        state = lysoftState,
+        onClose = { lysoftController.closeWebView() }
+    )
 }
 
 internal fun sportsUrl(raw: String) = raw.toHttpUrlOrNull()?.let {
