@@ -40,12 +40,24 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-parallel --max-workers=2 --console=plain
       - name: Check service boundaries and bundled Zhengfang adapter
-        run: python3 scripts/check_service_boundaries.py --apk app/build/outputs/apk/debug/app-debug.apk
-      - name: Upload installable debug APK
-        id: apk
+        run: |
+          python3 scripts/check_service_boundaries.py --apk app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          python3 scripts/check_service_boundaries.py --apk app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk
+      - name: Upload installable ARM64 debug APK
+        id: apk_arm64
         uses: actions/upload-artifact@v7
         with:
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: app-arm64-v8a-debug.apk
+          path: app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          if-no-files-found: error
+          archive: false
+          retention-days: 14
+      - name: Upload installable ARM32 debug APK
+        id: apk_armv7
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-armeabi-v7a-debug.apk
+          path: app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk
           if-no-files-found: error
           archive: false
           retention-days: 14
@@ -62,11 +74,17 @@ jobs:
         if: always()
         env:
           RESULT: ${{ job.status }}
-          APK_URL: ${{ steps.apk.outputs.artifact-url }}
+          APK_ARM64_URL: ${{ steps.apk_arm64.outputs.artifact-url }}
+          APK_ARMV7_URL: ${{ steps.apk_armv7.outputs.artifact-url }}
         run: |
-          echo "JVM unit tests + debug APK: $RESULT (\`./gradlew :app:testDebugUnitTest :app:assembleDebug\`)" >> "$GITHUB_STEP_SUMMARY"
-          if [ -n "$APK_URL" ]; then
-            echo "[下载 app-debug.apk]($APK_URL) · 可直接安装，保留 14 天。" >> "$GITHUB_STEP_SUMMARY"
+          echo "JVM unit tests + split debug APKs: $RESULT (\`./gradlew :app:testDebugUnitTest :app:assembleDebug\`)" >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$APK_ARM64_URL" ]; then
+            echo "- [下载 app-arm64-v8a-debug.apk (ARM64)]($APK_ARM64_URL) · 可直接安装，保留 14 天。" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -n "$APK_ARMV7_URL" ]; then
+            echo "- [下载 app-armeabi-v7a-debug.apk (ARM32)]($APK_ARMV7_URL) · 可直接安装，保留 14 天。" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -n "$APK_ARM64_URL" ] || [ -n "$APK_ARMV7_URL" ]; then
             echo "仅供测试。不同运行的临时签名可能不同，无法保证覆盖安装。" >> "$GITHUB_STEP_SUMMARY"
           fi
           echo 'Reports are attached as the `unit-test-reports` artifact.' >> "$GITHUB_STEP_SUMMARY"

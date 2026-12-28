@@ -56,6 +56,11 @@ def isReleaseTask = gradle.startParameter.taskNames.any { taskName ->
     def lower = taskName.toLowerCase()
     (lower.contains('release') && (lower.contains('assemble') || lower.contains('bundle')))
 }
+def isNonSplitPreviewTask = gradle.startParameter.taskNames.any { taskName ->
+    def lower = taskName.toLowerCase()
+    lower.contains('uipreview') || lower.contains('benchmark') || lower.contains('androidtest')
+}
+def useAbiSplits = !emulatorPreview && !compactPreview && !isNonSplitPreviewTask
 if (emulatorPreview && isReleaseTask) {
     throw new GradleException('emulatorPreview is only for local device testing, not release builds')
 }
@@ -88,7 +93,7 @@ android {
         targetSdk 34
         versionCode code
         versionName name
-        if (!isReleaseTask) {
+        if (!useAbiSplits) {
             ndk { abiFilters.addAll(emulatorPreview ? ['x86_64'] : ['arm64-v8a', 'armeabi-v7a']) }
         }
         buildConfigField "boolean", "UI_PREVIEW", "false"
@@ -108,10 +113,10 @@ android {
 
     splits {
         abi {
-            enable isReleaseTask
+            enable useAbiSplits
             reset()
             include 'arm64-v8a', 'armeabi-v7a'
-            universalApk true
+            universalApk isReleaseTask
         }
     }
 
@@ -157,6 +162,8 @@ android {
         // Compress native libraries for release and debug as well as previews.
         // Android extracts the device's libraries when installing the APK.
         jniLibs.useLegacyPackaging = true
+        // Preserve the signed offline TBS core payload without running llvm-strip on it.
+        jniLibs.keepDebugSymbols += ['**/libwebx5core_*.so']
         // AGP's universal split also includes dependency ABIs outside splits.include.
         jniLibs.excludes += ['**/x86/**']
         if (!emulatorPreview) jniLibs.excludes += ['**/x86_64/**']
@@ -207,7 +214,7 @@ configurations {
     webX5OfflineArmv7 { transitive = false }
 }
 
-abstract class ExtractWebX5AssetsTask extends DefaultTask {
+abstract class ExtractWebX5JniLibsTask extends DefaultTask {
     @org.gradle.api.tasks.InputFiles
     @org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.NAME_ONLY)
     abstract org.gradle.api.file.ConfigurableFileCollection getArm64Aar()
@@ -224,36 +231,36 @@ abstract class ExtractWebX5AssetsTask extends DefaultTask {
         def outRoot = outputDir.get().asFile
         outRoot.deleteDir()
         outRoot.mkdirs()
-        def extractCore = { File aarFile, String abiFolder ->
+        def extractCore = { File aarFile, String assetFolder, String abiName, int coreVersion ->
             new java.util.zip.ZipFile(aarFile).withCloseable { zip ->
-                def entryName = "assets/${abiFolder}/tbs_core_release.tbs.apk"
+                def entryName = "assets/${assetFolder}/tbs_core_release.tbs.apk"
                 def entry = zip.getEntry(entryName)
                 if (entry == null) {
                     throw new GradleException("Missing ${entryName} in ${aarFile.name}")
                 }
-                def target = new File(outRoot, "${abiFolder}/tbs_core_release.tbs.apk")
+                def target = new File(outRoot, "${abiName}/libwebx5core_${coreVersion}.tbs.so")
                 target.parentFile.mkdirs()
                 zip.getInputStream(entry).withCloseable { input ->
                     target.withOutputStream { out -> input.transferTo(out) }
                 }
             }
         }
-        arm64Aar.files.each { extractCore(it, 'arm64_v8a') }
-        armv7Aar.files.each { extractCore(it, 'armeabi_v7a') }
+        arm64Aar.files.each { extractCore(it, 'arm64_v8a', 'arm64-v8a', 46285) }
+        armv7Aar.files.each { extractCore(it, 'armeabi_v7a', 'armeabi-v7a', 46284) }
     }
 }
 
-def extractWebX5OfflineAssets = tasks.register('extractWebX5OfflineAssets', ExtractWebX5AssetsTask) {
+def extractWebX5OfflineJniLibs = tasks.register('extractWebX5OfflineJniLibs', ExtractWebX5JniLibsTask) {
     arm64Aar.from(configurations.webX5OfflineArm64)
     armv7Aar.from(configurations.webX5OfflineArmv7)
-    outputDir.set(layout.buildDirectory.dir('generated/assets/webx5'))
+    outputDir.set(layout.buildDirectory.dir('generated/jniLibs/webx5'))
 }
 
 androidComponents {
     onVariants(selector().all()) { variant ->
-        variant.sources.assets?.addGeneratedSourceDirectory(
-            extractWebX5OfflineAssets,
-            ExtractWebX5AssetsTask::getOutputDir
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(
+            extractWebX5OfflineJniLibs,
+            ExtractWebX5JniLibsTask::getOutputDir
         )
     }
 }

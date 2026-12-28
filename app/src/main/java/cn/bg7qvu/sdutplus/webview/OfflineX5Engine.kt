@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.util.Log
 import android.widget.Toast
 import com.tencent.smtt.export.external.TbsCoreSettings
@@ -20,13 +21,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import java.io.InputStream
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.zip.ZipFile
 
 /**
- * Dual-ABI offline Tencent X5 kernel loader integrating HeartHappy/WebX5Core (arm64-v8a & armeabi-v7a).
+ * Split-ABI offline Tencent X5 kernel loader integrating HeartHappy/WebX5Core (arm64-v8a & armeabi-v7a).
  *
- * - Primary arm64-v8a devices install `assets/arm64_v8a/tbs_core_release.tbs.apk` (coreVersion = 46285).
- * - Primary armeabi-v7a devices install `assets/armeabi_v7a/tbs_core_release.tbs.apk` (coreVersion = 46284).
+ * - `arm64-v8a` split APKs bundle only `lib/arm64-v8a/libwebx5core_46285.tbs.so` (coreVersion = 46285).
+ * - `armeabi-v7a` split APKs bundle only `lib/armeabi-v7a/libwebx5core_46284.tbs.so` (coreVersion = 46284).
  * - Before installation completes (or on non-ARM emulators), `com.tencent.smtt.sdk.WebView` transparently
  *   falls back to the system WebView engine without blocking user workflows.
  */
@@ -40,6 +43,8 @@ object OfflineX5Engine {
         val coreVersion: Int
     ) {
         val assetPath: String get() = "$assetDir/$assetFileName"
+        val nativeLibFileName: String get() = "libwebx5core_${coreVersion}.tbs.so"
+        val apkZipEntryPath: String get() = "lib/$abi/$nativeLibFileName"
         val cacheFileName: String get() = "tbs_core_${assetDir}_${coreVersion}.tbs.apk"
     }
 
@@ -72,10 +77,26 @@ object OfflineX5Engine {
     private val _status = MutableStateFlow(EngineStatus())
     val status: StateFlow<EngineStatus> = _status.asStateFlow()
 
-    /** Select the matching offline TBS core package based on the device's ordered ABI list. */
-    fun resolveOfflineSpec(supportedAbis: Array<String>): OfflineCoreSpec? {
-        for (abi in supportedAbis) {
-            when (abi.trim().lowercase()) {
+    /**
+     * Select the matching offline TBS core package based on the device's ordered ABI list
+     * and optional running Zygote bitness (so a 32-bit split APK installed on a 64-bit device
+     * loads the 32-bit offline X5 core cleanly).
+     */
+    fun resolveOfflineSpec(
+        supportedAbis: Array<String>,
+        is64BitProcess: Boolean? = null
+    ): OfflineCoreSpec? {
+        val normalized = supportedAbis.map { it.trim().lowercase() }
+        if (is64BitProcess == true) {
+            if ("arm64-v8a" in normalized) return ARM64_SPEC
+            return null
+        }
+        if (is64BitProcess == false) {
+            if (normalized.any { it == "armeabi-v7a" || it == "armeabi" }) return ARMV7_SPEC
+            return null
+        }
+        for (abi in normalized) {
+            when (abi) {
                 "arm64-v8a" -> return ARM64_SPEC
                 "armeabi-v7a", "armeabi" -> return ARMV7_SPEC
             }
@@ -111,9 +132,14 @@ object OfflineX5Engine {
                 Log.i(TAG, "Offline X5 install finished: stateCode=$stateCode")
                 val ver = runCatching { QbSdk.getTbsVersion(appContext) }.getOrDefault(0)
                 _status.update { it.copy(tbsVersion = ver, offlineInstallCode = stateCode) }
-                if (stateCode == 200 && cn.bg7qvu.sdutplus.ui.system.FirstColdStartPolicy.hasSeen(appContext)) {
-                    mainHandler.post {
-                        Toast.makeText(appContext, "离线 X5 内核安装完成，重启应用后生效", Toast.LENGTH_SHORT).show()
+                if (stateCode == 200) {
+                    scope.launch {
+                        runCatching { File(appContext.cacheDir, "webx5_offline").deleteRecursively() }
+                    }
+                    if (cn.bg7qvu.sdutplus.ui.system.FirstColdStartPolicy.hasSeen(appContext)) {
+                        mainHandler.post {
+                            Toast.makeText(appContext, "离线 X5 内核安装完成，重启应用后生效", Toast.LENGTH_SHORT).show()
+                        }
                     }
                 }
             }
@@ -174,20 +200,74 @@ object OfflineX5Engine {
         }
     }
 
+    private fun openOfflineCoreStream(appContext: Context, spec: OfflineCoreSpec): (() -> InputStream)? {
+        val nativeDir = appContext.applicationInfo?.nativeLibraryDir
+        if (!nativeDir.isNullOrBlank()) {
+            val extracted = File(nativeDir, spec.nativeLibFileName)
+            if (extracted.isFile && extracted.length() > 0L) {
+                return { extracted.inputStream() }
+            }
+        }
+        val sourceApk = appContext.applicationInfo?.sourceDir
+        if (!sourceApk.isNullOrBlank()) {
+            val apkFile = File(sourceApk)
+            if (apkFile.isFile) {
+                val hasZipEntry = runCatching {
+                    ZipFile(apkFile).use { zip -> zip.getEntry(spec.apkZipEntryPath) != null }
+                }.getOrDefault(false)
+                if (hasZipEntry) {
+                    return {
+                        val zip = ZipFile(apkFile)
+                        val entry = zip.getEntry(spec.apkZipEntryPath)
+                            ?: run {
+                                zip.close()
+                                throw IllegalStateException("Missing ${spec.apkZipEntryPath}")
+                            }
+                        val raw = zip.getInputStream(entry)
+                        object : InputStream() {
+                            override fun read(): Int = raw.read()
+                            override fun read(b: ByteArray, off: Int, len: Int): Int = raw.read(b, off, len)
+                            override fun close() {
+                                try {
+                                    raw.close()
+                                } finally {
+                                    zip.close()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val hasAsset = runCatching {
+            appContext.assets.open(spec.assetPath).use { true }
+        }.getOrDefault(false)
+        if (hasAsset) {
+            return { appContext.assets.open(spec.assetPath) }
+        }
+        return null
+    }
+
     private fun installOfflineCoreIfAvailable(appContext: Context) {
-        val spec = resolveOfflineSpec(Build.SUPPORTED_ABIS)
+        val spec = resolveOfflineSpec(Build.SUPPORTED_ABIS, is64BitProcess = Process.is64Bit())
         if (spec == null) {
-            Log.i(TAG, "No offline ARM X5 package matches device ABIs ${Build.SUPPORTED_ABIS.joinToString()}; using system fallback.")
+            Log.i(TAG, "No offline ARM X5 package matches process ABI (${Build.SUPPORTED_ABIS.joinToString()}); using system fallback.")
             return
         }
         if (!localInstallStarted.compareAndSet(false, true)) return
         scope.launch {
             try {
+                val streamProvider = openOfflineCoreStream(appContext, spec)
+                if (streamProvider == null) {
+                    localInstallStarted.set(false)
+                    Log.i(TAG, "Offline X5 core payload for ${spec.abi} not present in this APK split; using system fallback.")
+                    return@launch
+                }
                 val cacheDir = File(appContext.cacheDir, "webx5_offline").apply { mkdirs() }
                 val targetFile = File(cacheDir, spec.cacheFileName)
                 if (!targetFile.isFile || targetFile.length() <= 0L) {
                     val tempFile = File(cacheDir, "${spec.cacheFileName}.tmp")
-                    appContext.assets.open(spec.assetPath).use { input ->
+                    streamProvider().use { input ->
                         tempFile.outputStream().use { output ->
                             input.copyTo(output, bufferSize = 64 * 1024)
                         }

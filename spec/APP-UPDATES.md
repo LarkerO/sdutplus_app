@@ -23,4 +23,4 @@
 
 ## 回归检查
 
-构建后运行 `python scripts/check_service_boundaries.py --apk app/build/outputs/apk/debug/app-debug.apk`。检查生产源码、构建配置、工作流和 APK，包括 DEX、二进制资源和内置插件。该检查不替代真机验证。真机需覆盖冷启动、登录、课表刷新、反馈跳转和后台任务，核对实际访问的主机名，避免保存会话内容。
+构建后分别对双架构拆分包运行 `python scripts/check_service_boundaries.py --apk app/build/outputs/apk/debug/app-arm64-v8a-debug.apk` 与 `python scripts/check_service_boundaries.py --apk app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk`。检查生产源码、构建配置、工作流和 APK，包括 DEX、二进制资源和内置插件。该检查不替代真机验证。真机需覆盖冷启动、登录、课表刷新、反馈跳转和后台任务，核对实际访问的主机名，避免保存会话内容。
